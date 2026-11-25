@@ -16,3 +16,8 @@ node_modules/
 out/
 dist/
 .env*.local
+
+## Temporary user uploads
+BE/GamingEdu.API/wwwroot/uploads/*
+!BE/GamingEdu.API/wwwroot/uploads/.gitkeep
+

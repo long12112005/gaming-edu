@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using GamingEdu.API.Data;
@@ -371,7 +371,7 @@ public class RoomsController : ControllerBase
 /// <summary>
 /// AI Job endpoints: POST /api/aijobs (queue), GET /api/aijobs/{id} (status check)
 /// </summary>
-public record QuickParseAIRequest(string? Text, string? FileUrl = null, int? QuestionCount = null, string? Topic = null);
+public record QuickParseAIRequest(string? Text, string? FileUrl = null, int? QuestionCount = null, string? Topic = null, string? QuestionType = null);
 
 [ApiController]
 [Route("api/aijobs")]
@@ -413,7 +413,7 @@ public class AIJobsController : ControllerBase
 
         try
         {
-            var json = await _geminiService.GenerateQuizJsonAsync(text, request.FileUrl, request.QuestionCount);
+            var json = await _geminiService.GenerateQuizJsonAsync(text, request.FileUrl, request.QuestionCount, request.QuestionType);
             return Ok(new ApiResponse<string>(true, "Phân tích tài liệu thành công.", json));
         }
         catch (Exception ex)
@@ -423,17 +423,26 @@ public class AIJobsController : ControllerBase
     }
 
     // POST /api/aijobs/parse-document
-    /// <summary>Phân tích trực tiếp file tài liệu (PDF, DOCX, TXT) hoặc prompt văn bản với số lượng câu hỏi tùy chọn.</summary>
+    /// <summary>Phân tích trực tiếp file tài liệu (PDF, DOCX, TXT) hoặc prompt văn bản với bộ lọc tri thức SGK thông minh, thang đo Bloom, ngôn ngữ và kiểu câu hỏi tùy chọn.</summary>
     [HttpPost("parse-document")]
     [AllowAnonymous]
-    [RequestSizeLimit(30 * 1024 * 1024)]
+    [RequestSizeLimit(200L * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 200L * 1024 * 1024)]
     [Consumes("multipart/form-data")]
-    public async Task<IActionResult> ParseDocument([FromForm] IFormFile? file, [FromForm] string? prompt, [FromForm] int? questionCount)
+    public async Task<IActionResult> ParseDocument(
+        [FromForm] IFormFile? file,
+        [FromForm] string? prompt,
+        [FromForm] int? questionCount,
+        [FromForm] string? questionType,
+        [FromForm] string? language,
+        [FromForm] string? filterMode,
+        [FromForm] string? difficultyLevel)
     {
         try
         {
             string extractedText = string.Empty;
             string? fileUrl = null;
+            string? physicalPath = null;
 
             if (file != null && file.Length > 0)
             {
@@ -443,7 +452,7 @@ public class AIJobsController : ControllerBase
 
                 var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
                 var savedName = $"{Guid.NewGuid():N}_{Path.GetFileNameWithoutExtension(file.FileName)}{extension}";
-                var physicalPath = Path.Combine(uploadsFolder, savedName);
+                physicalPath = Path.Combine(uploadsFolder, savedName);
 
                 await using (var stream = new FileStream(physicalPath, FileMode.Create))
                 {
@@ -451,30 +460,63 @@ public class AIJobsController : ControllerBase
                 }
 
                 fileUrl = $"/uploads/{savedName}";
-                extractedText = GeminiApiService.ExtractTextFromFile(physicalPath);
+                // Trích xuất kèm bộ lọc nhiễu SGK & ưu tiên đoạn văn bản khớp với yêu cầu người dùng
+                extractedText = GeminiApiService.ExtractAndFilterDocumentText(physicalPath, prompt, maxChars: 110000);
             }
 
             var combinedPrompt = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(language) && !string.Equals(language, "AUTO", StringComparison.OrdinalIgnoreCase))
+            {
+                combinedPrompt.AppendLine($"=== MÔN HỌC / NGÔN NGỮ CHỦ ĐẠO: {language.Trim()} ===");
+            }
+
+            if (!string.IsNullOrWhiteSpace(filterMode))
+            {
+                combinedPrompt.AppendLine($"=== CHẾ ĐỘ XỬ LÝ TÀI LIỆU: {filterMode.Trim()} ===");
+            }
+
+            if (!string.IsNullOrWhiteSpace(difficultyLevel))
+            {
+                string bloomDesc = difficultyLevel.Trim().ToUpperInvariant() switch
+                {
+                    "REMEMBER" => "MỨC 1 - NHẬN BIẾT (CƠ BẢN): Tập trung kiểm tra khả năng ghi nhớ định nghĩa, khái niệm cốt lõi, mặt chữ từ vựng, công thức cơ bản hoặc mốc sự kiện chuẩn xác trong bài.",
+                    "UNDERSTAND" => "MỨC 2 - THÔNG HIỂU (TRUNG BÌNH): Yêu cầu học sinh hiểu bản chất, giải thích ý nghĩa, phân biệt các khái niệm dễ nhầm lẫn, chọn từ/ngữ pháp đúng ngữ cảnh câu.",
+                    "APPLY" => "MỨC 3 - VẬN DỤNG & VẬN DỤNG CAO (NÂNG CAO): Yêu cầu áp dụng công thức/ngữ pháp/nguyên lý để giải quyết tình huống mới, bài tập tính toán hoặc suy luận đa bước kèm phương án nhiễu sâu sắc.",
+                    _ => "PHÂN BỔ CHUẨN SƯ PHẠM (BLOOM'S TAXONOMY): Kết hợp hài hòa 40% câu hỏi Nhận biết, 40% câu hỏi Thông hiểu và 20% câu hỏi Vận dụng thực tế."
+                };
+                combinedPrompt.AppendLine($"=== MỨC ĐỘ NHẬN THỨC (THANG ĐO BLOOM): {bloomDesc} ===");
+            }
+
             if (!string.IsNullOrWhiteSpace(prompt))
             {
-                combinedPrompt.AppendLine(prompt.Trim());
+                combinedPrompt.AppendLine($"=== YÊU CẦU LỌC KIẾN THỨC & TRỌNG TÂM CỦA NGƯỜI DÙNG: {prompt.Trim()} ===");
+                combinedPrompt.AppendLine("QUY TẮC BẮT BUỘC: Bạn PHẢI căn cứ chặt chẽ vào yêu cầu trên của người dùng để CHỌN LỌC đúng phần kiến thức trong tài liệu (ví dụ: đúng bài, đúng chương, đúng dạng từ vựng/ngữ pháp/khái niệm/công thức được yêu cầu). Tuyệt đối KHÔNG lấy tràn lan các phần không liên quan, phần mục lục, lời nói đầu, bài tập yêu cầu nhìn hình minh họa hoặc câu dẫn chuyện vụn vặt trong SGK!");
+            }
+            else
+            {
+                combinedPrompt.AppendLine("=== YÊU CẦU LỌC KIẾN THỨC TỰ ĐỘNG TỪ SGK / GIÁO TRÌNH ===");
+                combinedPrompt.AppendLine("Hãy đóng vai giáo viên bộ môn giàu kinh nghiệm: Tự động chắt lọc các ĐỊNH NGHĨA, KHÁI NIỆM CỐT LÕI, CÔNG THỨC, QUY TẮC NGỮ PHÁP, TỪ VỰNG TRỌNG TÂM, SỰ KIỆN LỊCH SỬ hoặc KIẾN THỨC GHI NHỚ trong tài liệu. Loại bỏ hoàn toàn mục lục, lời giới thiệu, hướng dẫn thảo luận nhóm hoặc các chi tiết phụ không có giá trị khảo thí.");
             }
 
             if (!string.IsNullOrWhiteSpace(extractedText))
             {
-                if (extractedText.Length > 100000) extractedText = extractedText[..100000];
                 combinedPrompt.AppendLine();
                 combinedPrompt.AppendLine("--- NỘI DUNG TÀI LIỆU CẦN PHÂN TÍCH ---");
                 combinedPrompt.AppendLine(extractedText);
             }
-
-            if (combinedPrompt.Length == 0)
+            else if (file != null && file.Length > 0)
             {
-                return BadRequest(new ApiResponse<string>(false, "Vui lòng nhập chủ đề hoặc tải file tài liệu để AI phân tích.", null));
+                combinedPrompt.AppendLine();
+                combinedPrompt.AppendLine($"--- TÀI LIỆU ĐÍNH KÈM ({file.FileName}) LÀ FILE SCAN / HÌNH ẢNH: HÃY ĐỌC TRỰC TIẾP QUA MULTIMODAL OCR ---");
             }
 
-            var json = await _geminiService.GenerateQuizJsonAsync(combinedPrompt.ToString(), fileUrl, questionCount);
-            return Ok(new ApiResponse<string>(true, "Phân tích tài liệu và sinh đề thành công.", json));
+            if (string.IsNullOrWhiteSpace(prompt) && string.IsNullOrWhiteSpace(extractedText) && (file == null || file.Length == 0))
+            {
+                return BadRequest(new ApiResponse<string>(false, "Vui lòng nhập yêu cầu hoặc tải file tài liệu để AI phân tích.", null));
+            }
+
+            var json = await _geminiService.GenerateQuizJsonAsync(combinedPrompt.ToString(), physicalPath ?? fileUrl, questionCount, questionType);
+            return Ok(new ApiResponse<string>(true, "Phân tích tài liệu và lọc câu hỏi thành công.", json));
         }
         catch (Exception ex)
         {

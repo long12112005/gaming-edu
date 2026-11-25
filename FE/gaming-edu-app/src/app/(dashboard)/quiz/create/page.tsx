@@ -9,14 +9,25 @@ import BulkImportModal from "@/components/modals/BulkImportModal";
 import { ParsedSlide } from "@/lib/quizParser";
 
 const TOPICS = [
+  { value: "NGÔN NGỮ", label: "Ngôn Ngữ / Ngoại Ngữ", icon: "🌐", desc: "Anh, Hàn, Nhật, Trung, Pháp..." },
   { value: "TOÁN HỌC", label: "Toán Học", icon: "🔢", desc: "Đại số, hình học & toán tư duy" },
-  { value: "KHOA HỌC", label: "Khoa Học", icon: "🔬", desc: "Vật lý, Hóa học & Sinh học" },
+  { value: "KHOA HỌC", label: "Khoa Học Tự Nhiên", icon: "🔬", desc: "Vật lý, Hóa học & Sinh học" },
   { value: "LỊCH SỬ", label: "Lịch Sử", icon: "📜", desc: "Lịch sử VN & thế giới" },
-  { value: "NGỮ VĂN", label: "Ngữ Văn", icon: "📖", desc: "Văn học & tiếng Việt" },
-  { value: "ĐỊA LÝ", label: "Địa Lý", icon: "🌍", desc: "Tự nhiên, kinh tế & xã hội" },
-  { value: "ANH VĂN", label: "Tiếng Anh", icon: "🌐", desc: "Từ vựng & ngữ pháp" },
-  { value: "TIN HỌC", label: "Tin Học", icon: "💻", desc: "Lập trình & công nghệ" },
+  { value: "NGỮ VĂN", label: "Ngữ Văn & Tiếng Việt", icon: "📖", desc: "Văn học & tiếng Việt" },
+  { value: "ĐỊA LÝ", label: "Địa Lý & Xã Hội", icon: "🌍", desc: "Tự nhiên, kinh tế & GDCD" },
+  { value: "TIN HỌC", label: "Tin Học & AI", icon: "💻", desc: "Lập trình & công nghệ" },
   { value: "KHÁC", label: "Tổng Hợp", icon: "✨", desc: "Kiến thức chung & đố vui" },
+];
+
+const LANGUAGE_SUBTOPICS = [
+  { value: "TIẾNG ANH", label: "Tiếng Anh (English)", badge: "EN" },
+  { value: "TIẾNG HÀN", label: "Tiếng Hàn (한국어)", badge: "KR" },
+  { value: "TIẾNG NHẬT", label: "Tiếng Nhật (日本語)", badge: "JP" },
+  { value: "TIẾNG TRUNG", label: "Tiếng Trung (中文)", badge: "CN" },
+  { value: "TIẾNG PHÁP", label: "Tiếng Pháp (Français)", badge: "FR" },
+  { value: "TIẾNG ĐỨC", label: "Tiếng Đức (Deutsch)", badge: "DE" },
+  { value: "TIẾNG VIỆT", label: "Tiếng Việt (Vietnamese)", badge: "VN" },
+  { value: "NGÔN NGỮ", label: "Đa Ngôn Ngữ / Khác", badge: "ALL" },
 ];
 
 function CreateQuizContent() {
@@ -187,19 +198,24 @@ function CreateQuizContent() {
             </div>
 
             {/* Topic Selection */}
-            <div className="space-y-2">
+            <div className="space-y-3">
               <label className="flex items-center gap-1.5 text-xs sm:text-sm font-heading font-bold text-slate-800">
                 <Sparkles size={16} className="text-amber-500" />
                 <span>Môn Học / Chủ Đề</span>
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {TOPICS.map((t) => {
-                  const isActive = topic === t.value;
+                  const isLanguageGroup =
+                    t.value === "NGÔN NGỮ" &&
+                    (topic === "NGÔN NGỮ" ||
+                      topic === "ANH VĂN" ||
+                      LANGUAGE_SUBTOPICS.some((l) => l.value === topic));
+                  const isActive = topic === t.value || isLanguageGroup;
                   return (
                     <button
                       key={t.value}
                       type="button"
-                      onClick={() => setTopic(t.value)}
+                      onClick={() => setTopic(t.value === "NGÔN NGỮ" ? "TIẾNG ANH" : t.value)}
                       className={`flex flex-col items-center text-center p-3 rounded-2xl border transition-all duration-150 cursor-pointer ${
                         isActive
                           ? "border-indigo-600 bg-indigo-50/80 text-indigo-950 shadow-xs ring-2 ring-indigo-500/20 scale-[1.02]"
@@ -213,6 +229,48 @@ function CreateQuizContent() {
                   );
                 })}
               </div>
+
+              {/* Sub-selector chi tiết khi chọn nhóm Ngôn Ngữ / Ngoại Ngữ */}
+              {(topic === "NGÔN NGỮ" ||
+                topic === "ANH VĂN" ||
+                LANGUAGE_SUBTOPICS.some((l) => l.value === topic)) && (
+                <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 space-y-2 animate-in fade-in">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-heading font-extrabold text-indigo-950">
+                      🌐 Chọn Ngôn Ngữ Cụ Thể Cho Bộ Đề:
+                    </span>
+                    <span className="text-[11px] font-bold text-indigo-600 bg-white px-2 py-0.5 rounded-full border border-indigo-100">
+                      Đang chọn: {LANGUAGE_SUBTOPICS.find((l) => l.value === topic)?.label || topic}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {LANGUAGE_SUBTOPICS.map((lang) => {
+                      const activeLang = topic === lang.value;
+                      return (
+                        <button
+                          key={lang.value}
+                          type="button"
+                          onClick={() => setTopic(lang.value)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                            activeLang
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                              : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40"
+                          }`}
+                        >
+                          <span
+                            className={`text-[10px] font-black px-1.5 py-0.2 rounded ${
+                              activeLang ? "bg-indigo-500 text-white" : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {lang.badge}
+                          </span>
+                          <span>{lang.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Visibility Selection */}

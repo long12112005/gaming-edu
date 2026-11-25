@@ -145,54 +145,16 @@ public class AIJobWorker : BackgroundService
             if (File.Exists(localFilePath))
             {
                 var ext = Path.GetExtension(localFilePath).ToLowerInvariant();
-                string? textContent = null;
-
-                try
-                {
-                    if (ext == ".txt")
-                    {
-                        textContent = await File.ReadAllTextAsync(localFilePath, ct);
-                    }
-                    else if (ext == ".pdf")
-                    {
-                        using var pdf = UglyToad.PdfPig.PdfDocument.Open(localFilePath);
-                        var sb = new System.Text.StringBuilder();
-                        foreach (var page in pdf.GetPages())
-                        {
-                            sb.AppendLine(page.Text);
-                            if (sb.Length > 25000) break;
-                        }
-                        textContent = sb.ToString();
-                    }
-                    else if (ext == ".docx")
-                    {
-                        using var archive = System.IO.Compression.ZipFile.OpenRead(localFilePath);
-                        var entry = archive.GetEntry("word/document.xml");
-                        if (entry != null)
-                        {
-                            using var stream = entry.Open();
-                            using var reader = new StreamReader(stream);
-                            var xml = await reader.ReadToEndAsync(ct);
-                            var doc = System.Xml.Linq.XDocument.Parse(xml);
-                            var words = doc.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value);
-                            textContent = string.Join(" ", words);
-                        }
-                    }
-                }
-                catch (Exception extractEx)
-                {
-                    _logger.LogWarning(extractEx, "Không thể trích xuất văn bản từ file {Path}", localFilePath);
-                }
+                var textContent = GeminiApiService.ExtractAndFilterDocumentText(localFilePath, null, maxChars: 110000);
 
                 if (!string.IsNullOrWhiteSpace(textContent))
                 {
-                    if (textContent.Length > 20000) textContent = textContent[..20000];
-                    prompt = $"Vui lòng phân tích nội dung tài liệu sau và tạo ra 3-5 câu hỏi đa dạng (Trắc nghiệm QUIZ, Điền khuyết FILL_IN_BLANK, Ghép cặp MATCHING):\n\n{textContent}";
-                    _logger.LogInformation("AI Job {JobId}: Đã trích xuất thành công {Length} ký tự từ file {Ext}", job.Id, textContent.Length, ext);
+                    prompt = $"=== YÊU CẦU LỌC KIẾN THỨC TỰ ĐỘNG TỪ SGK / GIÁO TRÌNH ===\nHãy chắt lọc các định nghĩa, khái niệm cốt lõi, từ vựng, ngữ pháp và kiến thức trọng tâm để tạo câu hỏi đa dạng (QUIZ, FILL_IN_BLANK, MATCHING).\n\n--- NỘI DUNG TÀI LIỆU CẦN PHÂN TÍCH ---\n{textContent}";
+                    _logger.LogInformation("AI Job {JobId}: Đã trích xuất & lọc tri thức SGK thành công ({Length} ký tự) từ file {Ext}", job.Id, textContent.Length, ext);
                 }
             }
 
-            var jsonDraft = await geminiService.GenerateQuizJsonAsync(prompt, job.FileUrl);
+            var jsonDraft = await geminiService.GenerateQuizJsonAsync(prompt, File.Exists(localFilePath) ? localFilePath : job.FileUrl);
 
             // ── Step 3: Lưu Draft vào Cache để dự phòng ─────
             var draftKey = $"ai_draft:{job.Id}";

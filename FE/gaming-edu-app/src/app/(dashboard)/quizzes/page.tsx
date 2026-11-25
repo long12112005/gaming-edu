@@ -45,11 +45,16 @@ export interface QuizItem {
 
 const TOPIC_OPTIONS = [
   "Tất cả",
+  "Ngôn Ngữ / Ngoại Ngữ",
+  "Tiếng Anh",
+  "Tiếng Hàn",
+  "Tiếng Nhật",
+  "Tiếng Trung",
+  "Tiếng Pháp",
   "Toán Học",
   "Khoa Học",
   "Lịch Sử",
   "Ngữ Văn",
-  "Tiếng Anh",
   "Địa Lý",
   "Tin Học",
   "Khác",

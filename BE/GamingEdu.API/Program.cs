@@ -1,4 +1,4 @@
-﻿using GamingEdu.API.Services.GameEngines;
+using GamingEdu.API.Services.GameEngines;
 using System.Text;
 using System.Threading.RateLimiting;
 using System.Security.Claims;
@@ -13,6 +13,19 @@ using Microsoft.OpenApi.Models;
 using Microsoft.Extensions.Caching.Memory;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ─── UPLOAD LIMITS (tài liệu PDF/DOCX giáo trình dung lượng lớn) ─────────────
+// Mặc định Kestrel chỉ cho phép body tối đa 30MB → file lớn hơn bị ngắt kết nối (ERR_CONNECTION_RESET).
+const long MaxUploadBytes = 200L * 1024 * 1024; // 200MB
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = MaxUploadBytes;
+});
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = MaxUploadBytes;
+    options.ValueLengthLimit = int.MaxValue;
+});
 
 // ─── CONTROLLERS + JSON ───────────────────────────────────────────────────
 builder.Services.AddControllers()
@@ -257,7 +270,11 @@ builder.Services.AddCors(options =>
 
 // ─── APPLICATION SERVICES ─────────────────────────────────────────────────
 builder.Services.AddScoped<IEmailService, EmailService>();
-builder.Services.AddHttpClient<IGeminiApiService, GeminiApiService>();
+builder.Services.AddHttpClient<IGeminiApiService, GeminiApiService>(client =>
+{
+    // Tài liệu dài cần nhiều thời gian để Gemini phân tích
+    client.Timeout = TimeSpan.FromMinutes(4);
+});
 builder.Services.AddScoped<IAuthService,        AuthService>();
 builder.Services.AddScoped<IQuizService,        QuizService>();
 builder.Services.AddScoped<IRoomService,        RoomService>();
@@ -300,6 +317,21 @@ builder.Services.AddLogging(logging =>
 // ─────────────────────────────────────────────────────────────────────────
 var app = builder.Build();
 // ─────────────────────────────────────────────────────────────────────────
+
+if (args.Contains("--self-test"))
+{
+    using var testScope = app.Services.CreateScope();
+    var sp = testScope.ServiceProvider;
+    var controller = new GamingEdu.API.Controllers.SystemDiagnosticsController(
+        sp.GetRequiredService<FuzzyMatchingService>(),
+        sp.GetRequiredService<ICacheStore>(),
+        sp.GetRequiredService<ILeaderboardStore>(),
+        sp.GetRequiredService<IGameEngineFactory>(),
+        sp.GetRequiredService<INavalMapService>());
+    var actionResult = await controller.RunAutomatedSelfTests() as Microsoft.AspNetCore.Mvc.OkObjectResult;
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(actionResult?.Value, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    return;
+}
 
 // ─── MIDDLEWARE PIPELINE ──────────────────────────────────────────────────
 if (app.Environment.IsDevelopment())

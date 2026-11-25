@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
 using GamingEdu.API.Data;
@@ -12,9 +13,15 @@ namespace GamingEdu.API.Hubs;
 /// SignalR Hub điều phối thời gian thực cho 7 chế độ Game Edu thế hệ mới:
 /// HEX_CONQUEST, TOWER_DEFENSE, DRAGON_BOAT, RUNAWAY_TRAIN, ARTILLERY_DUEL, EDU_AMONG_US, QUIZ_BOMBERMAN.
 /// Đảm bảo tính toán hoàn toàn phía Server (Server-authoritative) chống hack/gian lận.
+/// Tích hợp cơ chế khóa bất đồng bộ theo từng phòng (Per-Room SemaphoreSlim) chống Race-Condition khi nhiều người chơi thao tác cùng mili-giây.
 /// </summary>
 public class MultiGameHub : Hub
 {
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> _roomLocks = new(StringComparer.OrdinalIgnoreCase);
+
+    private static SemaphoreSlim GetRoomLock(string pinCode) =>
+        _roomLocks.GetOrAdd((pinCode ?? string.Empty).Trim(), _ => new SemaphoreSlim(1, 1));
+
     private readonly ApplicationDbContext _db;
     private readonly IGameEngineFactory _engineFactory;
     private readonly ILogger<MultiGameHub> _logger;
@@ -192,6 +199,8 @@ public class MultiGameHub : Hub
     /// </summary>
     public async Task SubmitSlideAnswer(string pinCode, Guid playerId, Guid slideId, string answerData, int responseTimeMs)
     {
+        var roomLock = GetRoomLock(pinCode);
+        await roomLock.WaitAsync();
         try
         {
             var room = await _db.Rooms
@@ -269,6 +278,10 @@ public class MultiGameHub : Hub
             _logger.LogError(ex, "Lỗi SubmitSlideAnswer tại phòng {PinCode}", pinCode);
             await Clients.Caller.SendAsync("GameError", ex.Message);
         }
+        finally
+        {
+            roomLock.Release();
+        }
     }
 
     /// <summary>
@@ -276,6 +289,8 @@ public class MultiGameHub : Hub
     /// </summary>
     public async Task PerformGameAction(string pinCode, Guid playerId, string actionType, string payloadJson)
     {
+        var roomLock = GetRoomLock(pinCode);
+        await roomLock.WaitAsync();
         try
         {
             var room = await _db.Rooms.FirstOrDefaultAsync(r => r.PinCode == pinCode)
@@ -332,6 +347,10 @@ public class MultiGameHub : Hub
             _logger.LogError(ex, "Lỗi PerformGameAction tại phòng {PinCode}", pinCode);
             await Clients.Caller.SendAsync("GameError", ex.Message);
         }
+        finally
+        {
+            roomLock.Release();
+        }
     }
 
     /// <summary>
@@ -339,6 +358,8 @@ public class MultiGameHub : Hub
     /// </summary>
     public async Task UseGameSkill(string pinCode, Guid playerId, string skillName, string payloadJson)
     {
+        var roomLock = GetRoomLock(pinCode);
+        await roomLock.WaitAsync();
         try
         {
             var room = await _db.Rooms.FirstOrDefaultAsync(r => r.PinCode == pinCode)
@@ -387,6 +408,10 @@ public class MultiGameHub : Hub
         {
             _logger.LogError(ex, "Lỗi UseGameSkill tại phòng {PinCode}", pinCode);
             await Clients.Caller.SendAsync("GameError", ex.Message);
+        }
+        finally
+        {
+            roomLock.Release();
         }
     }
 

@@ -20,6 +20,7 @@ import {
   parseRawTextToQuestions,
   parseSpreadsheetToQuestions,
   downloadSampleCsvTemplate,
+  extractTextFromFileClient,
   ParsedSlide,
 } from "@/lib/quizParser";
 import { api } from "@/lib/api";
@@ -88,13 +89,48 @@ export default function BulkImportModal({
         // Parse JSON
         const items = JSON.parse(jsonStr);
         if (Array.isArray(items) && items.length > 0) {
-          const mapped: ParsedSlide[] = items.map((item: any) => ({
-            type: item.type || "QUIZ",
-            questionText: item.questionText || "Câu hỏi",
-            timeLimit: item.timeLimit || 30,
-            points: item.points || 1000,
-            options: Array.isArray(item.options) ? item.options : [],
-          }));
+          const mapped: ParsedSlide[] = items.map((item: any) => {
+            let rawOpts: any[] = [];
+            if (Array.isArray(item.options)) rawOpts = item.options;
+            else if (Array.isArray(item.choices)) rawOpts = item.choices;
+            else if (item.options && typeof item.options === "object") {
+              rawOpts = Object.values(item.options);
+            }
+
+            const cleanOpts = rawOpts.map((opt: any, idx: number) => {
+              let content = "";
+              if (typeof opt === "string") content = opt.trim();
+              else if (opt && typeof opt === "object") {
+                content = (opt.content ?? opt.text ?? opt.answer ?? opt.option ?? opt.choice ?? opt.value ?? "").toString().trim();
+              }
+              let isCorrect = false;
+              if (opt && typeof opt === "object") {
+                isCorrect = !!(opt.isCorrect || opt.is_correct || opt.correct);
+              }
+              if (!isCorrect && typeof item.answer === "string") {
+                const letter = ["A", "B", "C", "D"][idx];
+                if (item.answer.trim().toUpperCase() === letter) isCorrect = true;
+              }
+              return {
+                content,
+                isCorrect,
+                matchingPair: opt?.matchingPair,
+                blankKeywords: opt?.blankKeywords,
+              };
+            });
+
+            if ((item.type || "QUIZ") === "QUIZ" && cleanOpts.length > 0 && !cleanOpts.some((o: any) => o.isCorrect)) {
+              cleanOpts[0].isCorrect = true;
+            }
+
+            return {
+              type: item.type || "QUIZ",
+              questionText: item.questionText || item.question || "Câu hỏi",
+              timeLimit: item.timeLimit || 30,
+              points: item.points || 1000,
+              options: cleanOpts,
+            };
+          });
           setParsedQuestions(mapped);
           setToastMsg({ text: `✨ AI Gemini đã phân tích và tạo ${mapped.length} câu hỏi!`, type: "success" });
           return;
@@ -137,25 +173,47 @@ export default function BulkImportModal({
     setToastMsg({ text: `Đã nhập thành công ${list.length} câu hỏi từ bảng tính!`, type: "success" });
   };
 
-  // Đọc file từ máy tính
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, target: "text" | "excel") => {
+  // Đọc file từ máy tính (.docx, .txt, .csv, .xlsx)
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, target: "text" | "excel") => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
+    try {
+      const content = await extractTextFromFileClient(file);
       if (target === "text") {
         setRawText(content);
         const list = parseRawTextToQuestions(content);
-        if (list.length > 0) setParsedQuestions(list);
+        if (list.length > 0) {
+          setParsedQuestions(list);
+          setToastMsg({
+            text: `📄 Đã đọc file "${file.name}" và trích xuất thành công ${list.length} câu hỏi!`,
+            type: "success",
+          });
+        } else {
+          setToastMsg({
+            text: `📄 Đã đọc nội dung văn bản từ "${file.name}". Bấm "Trích Xuất Ngay" hoặc "Phân Tích Bằng AI" để tạo câu hỏi!`,
+            type: "success",
+          });
+        }
       } else {
         setSpreadsheetText(content);
         const list = parseSpreadsheetToQuestions(content);
-        if (list.length > 0) setParsedQuestions(list);
+        if (list.length > 0) {
+          setParsedQuestions(list);
+          setToastMsg({
+            text: `📊 Đã đọc file "${file.name}" và trích xuất thành công ${list.length} câu hỏi!`,
+            type: "success",
+          });
+        }
       }
-    };
-    reader.readAsText(file, "UTF-8");
+    } catch (err: any) {
+      setToastMsg({
+        text: err?.message || "Không thể đọc file này. Vui lòng kiểm tra định dạng (.docx, .txt, .csv)!",
+        type: "error",
+      });
+    } finally {
+      e.target.value = "";
+    }
   };
 
   // Mẫu câu hỏi nhanh
@@ -384,7 +442,7 @@ export default function BulkImportModal({
                     <span>Chọn File CSV / Excel</span>
                     <input
                       type="file"
-                      accept=".csv,.tsv,.txt"
+                      accept=".csv,.tsv,.txt,.xlsx"
                       className="hidden"
                       onChange={(e) => handleFileUpload(e, "excel")}
                     />

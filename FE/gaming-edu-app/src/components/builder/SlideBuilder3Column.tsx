@@ -141,6 +141,10 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiFile, setAiFile] = useState<File | null>(null);
   const [aiQuestionCount, setAiQuestionCount] = useState<number | "">("");
+  const [aiQuestionType, setAiQuestionType] = useState<"QUIZ" | "ALL" | "FILL_IN_BLANK" | "MATCHING">("QUIZ");
+  const [aiLanguage, setAiLanguage] = useState<string>("AUTO");
+  const [aiFilterMode, setAiFilterMode] = useState<"SGK_FILTER" | "EXAM_EXTRACT">("SGK_FILTER");
+  const [aiDifficulty, setAiDifficulty] = useState<"MIXED" | "REMEMBER" | "UNDERSTAND" | "APPLY">("MIXED");
   const [aiStatus, setAiStatus] = useState<"idle" | "polling" | "success" | "error">("idle");
   const [aiProgress, setAiProgress] = useState(0);
   const [aiStep, setAiStep] = useState(1);
@@ -159,6 +163,16 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
         const res = await api.get(`/quizzes/${quizId}`);
         const data = res.data?.data || res.data;
         if (data?.title) setQuizTitle(data.title);
+        if (data?.topic) {
+          const t = String(data.topic).toUpperCase();
+          if (t.includes("HÀN")) setAiLanguage("Tiếng Hàn (한국어)");
+          else if (t.includes("NHẬT")) setAiLanguage("Tiếng Nhật (日本語)");
+          else if (t.includes("TRUNG")) setAiLanguage("Tiếng Trung (中文)");
+          else if (t.includes("PHÁP")) setAiLanguage("Tiếng Pháp (Français)");
+          else if (t.includes("ĐỨC")) setAiLanguage("Tiếng Đức (Deutsch)");
+          else if (t.includes("ANH")) setAiLanguage("Tiếng Anh (English)");
+          else if (t.includes("VIỆT") || t.includes("VĂN")) setAiLanguage("Tiếng Việt / Ngữ Văn");
+        }
         if (Array.isArray(data?.slides) && data.slides.length > 0) {
           setSlides(
             data.slides.map((s: any) => ({
@@ -333,6 +347,15 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
       return;
     }
 
+    const MAX_AI_FILE_MB = 200;
+    if (aiFile && aiFile.size > MAX_AI_FILE_MB * 1024 * 1024) {
+      setToastMsg({
+        text: `File "${aiFile.name}" nặng ${(aiFile.size / 1024 / 1024).toFixed(1)}MB, vượt giới hạn ${MAX_AI_FILE_MB}MB. Vui lòng tách nhỏ tài liệu (chỉ giữ các chương cần ra đề)!`,
+        type: "error",
+      });
+      return;
+    }
+
     setAiStatus("polling");
     setAiProgress(20);
     setAiStep(1);
@@ -348,6 +371,15 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
       if (typeof aiQuestionCount === "number" && aiQuestionCount > 0) {
         formData.append("questionCount", aiQuestionCount.toString());
       }
+      formData.append("questionType", aiQuestionType);
+      formData.append("language", aiLanguage);
+      formData.append("difficultyLevel", aiDifficulty);
+      formData.append(
+        "filterMode",
+        aiFilterMode === "SGK_FILTER"
+          ? "CHẮT LỌC TRI THỨC TRỌNG TÂM TỪ SÁCH GIÁO KHOA / GIÁO TRÌNH THEO YÊU CẦU NGƯỜI DÙNG (LOẠI BỎ MỤC LỤC, LỜI DẪN, BÀI TẬP NHÌN HÌNH)"
+          : "BÓC TÁCH NGUYÊN VẸN CÁC CÂU HỎI CÓ SẴN TRONG ĐỀ THI"
+      );
 
       setAiProgress(45);
       setAiStep(2);
@@ -356,6 +388,7 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
         headers: {
           "Content-Type": "multipart/form-data",
         },
+        timeout: 5 * 60 * 1000, // tài liệu dài cần nhiều thời gian xử lý
       });
 
       setAiProgress(85);
@@ -382,23 +415,94 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
         const slideType = ["QUIZ", "FILL_IN_BLANK", "MATCHING", "POLL", "WORD_CLOUD"].includes(rawType)
           ? (rawType as SlideType)
           : "QUIZ";
+
+        // Chuẩn hóa danh sách options từ mọi định dạng AI có thể trả về
+        let rawOptionsList: any[] = [];
+        if (Array.isArray(item.options)) {
+          rawOptionsList = item.options;
+        } else if (Array.isArray(item.choices)) {
+          rawOptionsList = item.choices;
+        } else if (Array.isArray(item.answers)) {
+          rawOptionsList = item.answers;
+        } else if (item.options && typeof item.options === "object") {
+          // Trường hợp AI trả về dạng { "A": "...", "B": "...", "C": "...", "D": "..." }
+          rawOptionsList = Object.entries(item.options).map(([k, v]) => ({
+            label: k,
+            content: typeof v === "object" ? ((v as any)?.content || (v as any)?.text || (v as any)?.answer) : v,
+          }));
+        }
+
+        const mappedOptions: OptionDraft[] = rawOptionsList.map((opt: any, optIdx: number) => {
+          let content = "";
+          let matchingPair = opt?.matchingPair || opt?.matching_pair || undefined;
+          let blankKeywords = opt?.blankKeywords || opt?.blank_keywords || undefined;
+
+          if (typeof opt === "string") {
+            content = opt.trim();
+          } else if (opt && typeof opt === "object") {
+            content = (
+              opt.content ??
+              opt.text ??
+              opt.answer ??
+              opt.option ??
+              opt.choice ??
+              opt.value ??
+              opt.meaning ??
+              opt.definition ??
+              opt.title ??
+              opt.label ??
+              ""
+            ).toString().trim();
+          }
+
+          // Xác định đáp án đúng
+          let isCorrect = false;
+          if (opt && typeof opt === "object") {
+            if (opt.isCorrect === true || opt.is_correct === true || opt.correct === true) {
+              isCorrect = true;
+            }
+          }
+
+          // Kiểm tra nếu AI trả về trường đáp án đúng ở cấp độ câu hỏi (item.correctAnswer / item.answer)
+          if (!isCorrect) {
+            if (typeof item.correctAnswer === "number" && item.correctAnswer === optIdx) {
+              isCorrect = true;
+            } else if (typeof item.answer === "number" && item.answer === optIdx) {
+              isCorrect = true;
+            } else if (typeof item.answer === "string") {
+              const ansStr = item.answer.trim().toUpperCase();
+              const letter = ["A", "B", "C", "D"][optIdx];
+              if (ansStr === letter || ansStr === `(${letter})` || ansStr === `${letter}.`) {
+                isCorrect = true;
+              } else if (content && ansStr === content.toUpperCase()) {
+                isCorrect = true;
+              }
+            }
+          }
+
+          return {
+            id: tempId(),
+            content,
+            isCorrect,
+            matchingPair,
+            blankKeywords,
+          };
+        });
+
+        // Nếu là QUIZ và chưa có phương án nào được đánh dấu đúng, mặc định phương án A đúng
+        if (slideType === "QUIZ" && mappedOptions.length > 0 && !mappedOptions.some((o) => o.isCorrect)) {
+          mappedOptions[0].isCorrect = true;
+        }
+
         return {
           id: tempId(),
           type: slideType,
-          questionText: item.questionText || "Câu hỏi",
-        timeLimit: item.timeLimit > 0 ? item.timeLimit : 30,
-        points: item.points > 0 ? item.points : 1000,
-        status: "PUBLISHED",
-        isAIGenerated: true,
-        options: Array.isArray(item.options)
-          ? item.options.map((opt: any) => ({
-              id: tempId(),
-              content: opt.content || opt.text || "",
-              isCorrect: !!opt.isCorrect,
-              matchingPair: opt.matchingPair,
-              blankKeywords: opt.blankKeywords,
-            }))
-          : [],
+          questionText: item.questionText || item.question || item.title || "Câu hỏi",
+          timeLimit: item.timeLimit > 0 ? item.timeLimit : 30,
+          points: item.points > 0 ? item.points : 1000,
+          status: "PUBLISHED",
+          isAIGenerated: true,
+          options: mappedOptions,
         };
       });
 
@@ -421,10 +525,18 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
         });
       }, 500);
     } catch (err: any) {
-      console.error("Lỗi khi sinh đề AI:", err);
+      console.warn("Lỗi khi sinh đề AI:", err?.message || err);
       setAiStatus("idle");
+      let friendly = err?.response?.data?.message || err?.message || "Lỗi khi sinh đề AI. Vui lòng thử lại!";
+      if (err?.response?.status === 413) {
+        friendly = "File tài liệu quá lớn so với giới hạn máy chủ. Vui lòng tách nhỏ tài liệu rồi thử lại!";
+      } else if (err?.code === "ECONNABORTED") {
+        friendly = "Máy chủ xử lý tài liệu quá lâu (quá 5 phút). Hãy thử file nhỏ hơn hoặc giảm số lượng câu hỏi!";
+      } else if (!err?.response && err?.message === "Network Error") {
+        friendly = "Không gửi được tài liệu lên máy chủ (mất kết nối). Hãy kiểm tra Backend (dotnet run) đang chạy và đã khởi động lại sau khi cập nhật, hoặc thử file nhỏ hơn!";
+      }
       setToastMsg({
-        text: err?.response?.data?.message || err?.message || "Lỗi khi sinh đề AI. Vui lòng thử lại!",
+        text: friendly,
         type: "error",
       });
     }
@@ -1106,28 +1218,87 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3.5 max-h-[75vh] overflow-y-auto pr-1">
+                {/* Chế độ AI đọc & lọc tài liệu */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                    1. Chế độ AI đọc & lọc tài liệu:
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAiFilterMode("SGK_FILTER")}
+                      className={`p-2.5 rounded-[12px] border text-left transition-all cursor-pointer ${
+                        aiFilterMode === "SGK_FILTER"
+                          ? "border-indigo-600 bg-indigo-50/80 text-indigo-950 ring-2 ring-indigo-500/20"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white text-slate-700"
+                      }`}
+                    >
+                      <div className="font-heading font-bold text-xs flex items-center justify-between">
+                        <span>🎓 Lọc Kiến Thức SGK / Giáo Trình</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-600 text-white font-extrabold">Mặc định</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                        Chắt lọc khái niệm, công thức, từ vựng, ngữ pháp cốt lõi theo yêu cầu; bỏ mục lục & lời dẫn.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAiFilterMode("EXAM_EXTRACT")}
+                      className={`p-2.5 rounded-[12px] border text-left transition-all cursor-pointer ${
+                        aiFilterMode === "EXAM_EXTRACT"
+                          ? "border-indigo-600 bg-indigo-50/80 text-indigo-950 ring-2 ring-indigo-500/20"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white text-slate-700"
+                      }`}
+                    >
+                      <div className="font-heading font-bold text-xs flex items-center justify-between">
+                        <span>📝 Bóc Tách Đề Thi Có Sẵn</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold">Đề thi</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                        Trích xuất đúng các câu hỏi và đáp án A, B, C, D đã có sẵn trong file đề kiểm tra.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Chọn Ngôn ngữ / Lĩnh vực bộ đề */}
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Chủ đề hoặc nội dung tóm tắt:
+                    2. Ngôn ngữ / Phân môn của tài liệu:
                   </label>
-                  <textarea
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                    placeholder="Ví dụ: Lịch sử nhà Trần, định luật bảo toàn năng lượng, từ vựng IELTS band 7..."
-                    rows={3}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-[#E2E8F0] rounded-[12px] text-xs font-medium outline-none focus:border-indigo-500 focus:bg-white resize-none"
-                  />
+                  <select
+                    value={aiLanguage}
+                    onChange={(e) => setAiLanguage(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-[#E2E8F0] rounded-[12px] text-xs font-bold text-slate-800 outline-none focus:border-indigo-500 focus:bg-white cursor-pointer"
+                  >
+                    <option value="AUTO">✨ Tự động nhận diện theo tài liệu & yêu cầu</option>
+                    <optgroup label="🌐 Nhóm Ngôn Ngữ / Ngoại Ngữ">
+                      <option value="Tiếng Anh (English)">🇬🇧 Tiếng Anh (English - Từ vựng & Ngữ pháp)</option>
+                      <option value="Tiếng Hàn (한국어)">🇰🇷 Tiếng Hàn (한국어 - Từ vựng, Ngữ pháp & Giao tiếp)</option>
+                      <option value="Tiếng Nhật (日本語)">🇯🇵 Tiếng Nhật (日本語 - Kanji, Từ vựng & Ngữ pháp)</option>
+                      <option value="Tiếng Trung (中文)">🇨🇳 Tiếng Trung (中文 - Hán tự, Từ vựng & Ngữ pháp)</option>
+                      <option value="Tiếng Pháp (Français)">🇫🇷 Tiếng Pháp (Français - Từ vựng & Ngữ pháp)</option>
+                      <option value="Tiếng Đức (Deutsch)">🇩🇪 Tiếng Đức (Deutsch - Từ vựng & Ngữ pháp)</option>
+                      <option value="Tiếng Việt / Ngữ Văn">🇻🇳 Tiếng Việt / Ngữ Văn</option>
+                    </optgroup>
+                    <optgroup label="📚 Nhóm Sách Giáo Khoa (SGK) & Chuyên Ngành">
+                      <option value="Khoa Học Tự Nhiên (Toán, Lý, Hóa, Sinh)">🔬 SGK Khoa Học Tự Nhiên (Toán, Lý, Hóa, Sinh)</option>
+                      <option value="Khoa Học Xã Hội (Sử, Địa, GDCD)">📜 SGK Khoa Học Xã Hội (Lịch sử, Địa lý, GDCD)</option>
+                      <option value="Tin Học & Lập Trình">💻 SGK Tin Học, Công Nghệ & Lập Trình</option>
+                    </optgroup>
+                  </select>
                 </div>
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1">
-                    Hoặc tải lên tài liệu (.pdf, .docx, .txt):
+                    3. Tải lên tài liệu SGK / Giáo trình / Đề cương (.pdf, .docx, .txt):
                   </label>
-                  <label className="border-2 border-dashed border-[#E2E8F0] hover:border-indigo-400 rounded-[14px] p-4 text-center cursor-pointer block bg-slate-50 hover:bg-indigo-50/30 transition-all">
-                    <Upload size={20} className="mx-auto text-indigo-500 mb-1" />
+                  <label className="border-2 border-dashed border-[#E2E8F0] hover:border-indigo-400 rounded-[14px] p-3.5 text-center cursor-pointer block bg-slate-50 hover:bg-indigo-50/30 transition-all">
+                    <Upload size={18} className="mx-auto text-indigo-500 mb-1" />
                     <span className="text-xs font-bold text-slate-600 block">
-                      {aiFile ? aiFile.name : "Kéo thả hoặc nhấp để chọn tệp tài liệu"}
+                      {aiFile ? `📄 ${aiFile.name}` : "Kéo thả hoặc nhấp để chọn tệp SGK / Giáo trình"}
                     </span>
                     <input
                       type="file"
@@ -1136,6 +1307,143 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
                       className="hidden"
                     />
                   </label>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    4. Yêu cầu lọc kiến thức từ tài liệu (hoặc Chủ đề muốn ra đề):
+                  </label>
+                  <textarea
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    placeholder="VD: Chỉ lọc từ vựng & ngữ pháp Bài 1 đến Bài 3 trong giáo trình; hoặc: Chỉ lọc các định nghĩa, công thức trọng tâm Chương 2 SGK (bỏ qua phần bài tập nhìn hình)..."
+                    rows={3}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-[#E2E8F0] rounded-[12px] text-xs font-medium outline-none focus:border-indigo-500 focus:bg-white resize-none"
+                  />
+                </div>
+
+                {/* Chọn Mức độ nhận thức theo Thang đo Bloom */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700">
+                      5. Mức độ nhận thức (Thang đo Bloom):
+                    </label>
+                    <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">
+                      {aiDifficulty === "MIXED" && "40% Nhận biết • 40% Thông hiểu • 20% Vận dụng"}
+                      {aiDifficulty === "REMEMBER" && "Ghi nhớ khái niệm, từ vựng & định nghĩa"}
+                      {aiDifficulty === "UNDERSTAND" && "Hiểu bản chất, phân biệt & giải thích"}
+                      {aiDifficulty === "APPLY" && "Tình huống thực tế, tính toán & suy luận sâu"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {[
+                      { id: "MIXED", label: "Chuẩn Sư Phạm", sub: "Hỗn hợp 3 mức" },
+                      { id: "REMEMBER", label: "Nhận Biết", sub: "Cơ bản / Ghi nhớ" },
+                      { id: "UNDERSTAND", label: "Thông Hiểu", sub: "Trung bình / Hiểu" },
+                      { id: "APPLY", label: "Vận Dụng", sub: "Nâng cao / Tư duy" },
+                    ].map((lv) => {
+                      const active = aiDifficulty === lv.id;
+                      return (
+                        <button
+                          key={lv.id}
+                          type="button"
+                          onClick={() => setAiDifficulty(lv.id as any)}
+                          className={`p-2 rounded-[10px] border text-left transition-all cursor-pointer ${
+                            active
+                              ? "border-purple-600 bg-purple-50/80 text-purple-950 ring-1 ring-purple-500/20"
+                              : "border-slate-200 bg-slate-50/60 hover:bg-white text-slate-700"
+                          }`}
+                        >
+                          <div className="font-heading font-bold text-[11px]">{lv.label}</div>
+                          <div className="text-[10px] text-slate-500">{lv.sub}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Chọn kiểu câu hỏi mong muốn */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700">
+                      Kiểu câu hỏi mong muốn:
+                    </label>
+                    <span className="text-[11px] text-indigo-600 font-bold bg-indigo-50 px-2 py-0.5 rounded-full">
+                      {aiQuestionType === "QUIZ" && "100% Trắc nghiệm 4 lựa chọn"}
+                      {aiQuestionType === "ALL" && "Hỗn hợp (Trắc nghiệm, Ghép cặp, Điền khuyết)"}
+                      {aiQuestionType === "FILL_IN_BLANK" && "Chỉ Điền từ khuyết"}
+                      {aiQuestionType === "MATCHING" && "Chỉ Ghép nối cặp"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAiQuestionType("QUIZ")}
+                      className={`p-2.5 rounded-[14px] border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                        aiQuestionType === "QUIZ"
+                          ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 text-indigo-950 shadow-xs"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full mb-1">
+                        <CheckCircle2 size={16} className={aiQuestionType === "QUIZ" ? "text-indigo-600" : "text-slate-400"} />
+                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 uppercase">Khuyên Dùng</span>
+                      </div>
+                      <div className="font-heading font-bold text-xs">Trắc Nghiệm</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">4 phương án A-B-C-D</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAiQuestionType("ALL")}
+                      className={`p-2.5 rounded-[14px] border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                        aiQuestionType === "ALL"
+                          ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 text-indigo-950 shadow-xs"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full mb-1">
+                        <Layers size={16} className={aiQuestionType === "ALL" ? "text-indigo-600" : "text-slate-400"} />
+                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase">Đa Dạng</span>
+                      </div>
+                      <div className="font-heading font-bold text-xs">Hỗn Hợp (Tất Cả)</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Kết hợp cả 3 dạng</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAiQuestionType("FILL_IN_BLANK")}
+                      className={`p-2.5 rounded-[14px] border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                        aiQuestionType === "FILL_IN_BLANK"
+                          ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 text-indigo-950 shadow-xs"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full mb-1">
+                        <AlignLeft size={16} className={aiQuestionType === "FILL_IN_BLANK" ? "text-indigo-600" : "text-slate-400"} />
+                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 uppercase">Tự Luận</span>
+                      </div>
+                      <div className="font-heading font-bold text-xs">Điền Từ Khuyết</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Ô trống [...] & từ khóa</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAiQuestionType("MATCHING")}
+                      className={`p-2.5 rounded-[14px] border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                        aiQuestionType === "MATCHING"
+                          ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-500/20 text-indigo-950 shadow-xs"
+                          : "border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 text-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full mb-1">
+                        <Link2 size={16} className={aiQuestionType === "MATCHING" ? "text-indigo-600" : "text-slate-400"} />
+                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 uppercase">Tương Tác</span>
+                      </div>
+                      <div className="font-heading font-bold text-xs">Ghép Nối Cặp</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Nối cột A sang cột B</div>
+                    </button>
+                  </div>
                 </div>
 
                 <div>
