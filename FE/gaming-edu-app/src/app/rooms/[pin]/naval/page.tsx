@@ -109,7 +109,7 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
     submitAnswer,
     timeoutTurn,
     fireShot,
-    useSkill,
+    useSkill: executeNavalSkill,
     endMatchEarly,
   } = useNavalWarHub(pin);
 
@@ -434,13 +434,13 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
 
   // Use Radar
   const handleUseRadar = (r: number, c: number) => {
-    useSkill(pin, "RADAR", r, c);
+    executeNavalSkill(pin, "RADAR", r, c);
     setSkillMode("NORMAL");
   };
 
   // Apply Shield
   const handleApplyShield = (r: number, c: number) => {
-    useSkill(pin, "SHIELD", r, c);
+    executeNavalSkill(pin, "SHIELD", r, c);
     setSkillMode("NORMAL");
   };
 

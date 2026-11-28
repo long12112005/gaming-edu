@@ -215,7 +215,7 @@ export default function PlayerGameRoom() {
       currentUserId &&
       roomDetails.hostId.toLowerCase() === currentUserId.toLowerCase()
     );
-  }, [roomDetails?.hostId, currentUserId]);
+  }, [roomDetails, currentUserId]);
 
   const isSoloPlay = players.length <= 1 || isHostUser;
 
@@ -251,7 +251,7 @@ export default function PlayerGameRoom() {
       (roomInfo as any)?.questionTimeLimit ||
       (displaySlide?.timeLimit > 0 ? displaySlide.timeLimit : 30)
     );
-  }, [roomDetails?.questionTimeLimit, roomInfo, displaySlide?.timeLimit]);
+  }, [roomDetails, roomInfo, displaySlide]);
 
   const effectiveArenaPlayers: PlayerArenaProgress[] = useMemo(() => {
     if (playersProgress && playersProgress.length > 0) {
@@ -384,7 +384,9 @@ export default function PlayerGameRoom() {
     : `sync-${displaySlide?.index ?? ""}-${displaySlide?.slideId || displaySlide?.id || ""}`;
 
   const handleAdvanceSlideRef = useRef(handleAdvanceSlide);
-  handleAdvanceSlideRef.current = handleAdvanceSlide;
+  useEffect(() => {
+    handleAdvanceSlideRef.current = handleAdvanceSlide;
+  }, [handleAdvanceSlide]);
 
   // Tự động chuyển sang câu hỏi tiếp theo khi hết thời gian trả lời (không tính điểm câu hết giờ)
   useEffect(() => {

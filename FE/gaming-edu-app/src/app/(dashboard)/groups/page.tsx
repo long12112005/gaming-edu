@@ -1008,7 +1008,7 @@ export default function GroupsPage() {
             </h2>
             <p className="text-teal-800/70 text-xs md:text-sm mb-4">
               Khởi tạo phòng chơi và tự động gửi thông báo tức thời tới toàn bộ thành viên của nhóm{" "}
-              <strong className="text-teal-950 font-bold">"{organizeGroup.name}"</strong>.
+              <strong className="text-teal-950 font-bold">&quot;{organizeGroup.name}&quot;</strong>.
             </p>
 
             {errorMsg && (

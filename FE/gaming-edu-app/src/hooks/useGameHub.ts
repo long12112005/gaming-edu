@@ -292,7 +292,9 @@ export function useGameHub() {
   // Keep a ref to the connection and roomInfo to avoid closure issues
   const connectionRef = useRef<signalR.HubConnection | null>(null);
   const roomInfoRef = useRef<any>(null);
-  roomInfoRef.current = roomInfo;
+  useEffect(() => {
+    roomInfoRef.current = roomInfo;
+  }, [roomInfo]);
 
   useEffect(() => {
     let isCancelled = false;

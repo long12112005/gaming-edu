@@ -450,6 +450,20 @@ export default function MultiGameArenaLayout({
   const [activeGameType, setActiveGameType] = useState<string>(initialGameType || "HEX_CONQUEST");
   const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundFX.isMuted());
 
+  // State cho Solo / Local Interactive Engine
+  const [soloBoard, setSoloBoard] = useState<any>(() =>
+    createInitialSoloBoard(initialGameType || "HEX_CONQUEST", nickname)
+  );
+  const [localActionPoints, setLocalActionPoints] = useState<number>(() =>
+    (initialGameType || "HEX_CONQUEST") === "TOWER_DEFENSE" ? 200 : 5
+  );
+  const [localRole, setLocalRole] = useState<string>("SCIENTIST");
+  const [localIsolated, setLocalIsolated] = useState<boolean>(false);
+  const [localBannerMsg, setLocalBannerMsg] = useState<string | null>(
+    "Chế độ 1 Người (Solo + AI): Trả lời câu hỏi để nhận Điểm Hành Động hoặc bấm nút '+ Điểm Test' để trải nghiệm ngay!"
+  );
+  const [localMatchEnded, setLocalMatchEnded] = useState<any>(null);
+
   useEffect(() => {
     if (initialGameType && initialGameType !== activeGameType) {
       setActiveGameType(initialGameType);
@@ -480,7 +494,7 @@ export default function MultiGameArenaLayout({
     endMatchEarly,
     submitSlideAnswer,
     performGameAction,
-    useGameSkill,
+    useGameSkill: executeGameSkill,
   } = useMultiGameHub(isSoloPin ? undefined : pin, isSoloPin ? undefined : playerId);
 
   const [localMatchStarted, setLocalMatchStarted] = useState<boolean>(isSoloPin);
@@ -488,20 +502,6 @@ export default function MultiGameArenaLayout({
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const effectiveIsMatchStarted = isSoloPin || localMatchStarted || hubIsMatchStarted || roomData?.status === "PLAYING";
-
-  // State cho Solo / Local Interactive Engine
-  const [soloBoard, setSoloBoard] = useState<any>(() =>
-    createInitialSoloBoard(initialGameType || "HEX_CONQUEST", nickname)
-  );
-  const [localActionPoints, setLocalActionPoints] = useState<number>(() =>
-    (initialGameType || "HEX_CONQUEST") === "TOWER_DEFENSE" ? 200 : 5
-  );
-  const [localRole, setLocalRole] = useState<string>("SCIENTIST");
-  const [localIsolated, setLocalIsolated] = useState<boolean>(false);
-  const [localBannerMsg, setLocalBannerMsg] = useState<string | null>(
-    "Chế độ 1 Người (Solo + AI): Trả lời câu hỏi để nhận Điểm Hành Động hoặc bấm nút '+ Điểm Test' để trải nghiệm ngay!"
-  );
-  const [localMatchEnded, setLocalMatchEnded] = useState<any>(null);
 
   // Slide & Quiz state
   const slides = useMemo(
@@ -533,7 +533,7 @@ export default function MultiGameArenaLayout({
   const [copiedPin, setCopiedPin] = useState(false);
 
   const currentSlide = isQuizCompleted ? null : slides[currentSlideIndex] || null;
-  const questionStartTimeRef = useRef<number>(Date.now());
+  const questionStartTimeRef = useRef<number>(0);
   const lastCorrectAtRef = useRef<number>(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -826,6 +826,7 @@ export default function MultiGameArenaLayout({
     setSelectedOptionId(optionId);
     if (timerRef.current) clearInterval(timerRef.current);
 
+    // eslint-disable-next-line react-hooks/purity
     const responseTimeMs = Math.max(100, Date.now() - questionStartTimeRef.current);
     setResponseTimes((prev) => [...prev, responseTimeMs]);
 
@@ -836,6 +837,7 @@ export default function MultiGameArenaLayout({
 
     if (isCorrect) {
       const nextCombo = combo + 1;
+      // eslint-disable-next-line react-hooks/purity
       lastCorrectAtRef.current = Date.now();
       // Chuẩn quy tắc: Tower Defense = 100 Vàng (+50 Vàng nếu trả lời <= 5s), các game khác = +1 lượt
       const earnedPts =
@@ -1420,7 +1422,7 @@ export default function MultiGameArenaLayout({
   const handleUseSkill = async (skillName: string, payload: any) => {
     setTacticalCount((c) => c + 1);
     if (!isSoloPin && isConnected && activeGameType === initialGameType) {
-      await useGameSkill(pin, playerId, skillName, payload);
+      await executeGameSkill(pin, playerId, skillName, payload);
     }
 
     setSoloBoard((prev: any) => {
@@ -1750,7 +1752,7 @@ export default function MultiGameArenaLayout({
                   const nextRole = effectiveRole === "IMPOSTOR" ? "SCIENTIST" : "IMPOSTOR";
                   setLocalRole(nextRole);
                   if (!isSoloPin && isConnected) {
-                    await useGameSkill(pin, playerId, "SWITCH_ROLE", {});
+                    await executeGameSkill(pin, playerId, "SWITCH_ROLE", {});
                   }
                   setLocalBannerMsg(
                     `Đã đổi vai trò sang: ${nextRole === "IMPOSTOR" ? "😈 NỘI GIÁN (IMPOSTOR)" : "🔬 NHÀ KHOA HỌC"}`

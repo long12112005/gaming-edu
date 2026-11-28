@@ -434,8 +434,8 @@ export default function SlideBuilder3Column({ quizId }: { quizId: string }) {
 
         const mappedOptions: OptionDraft[] = rawOptionsList.map((opt: any, optIdx: number) => {
           let content = "";
-          let matchingPair = opt?.matchingPair || opt?.matching_pair || undefined;
-          let blankKeywords = opt?.blankKeywords || opt?.blank_keywords || undefined;
+          const matchingPair = opt?.matchingPair || opt?.matching_pair || undefined;
+          const blankKeywords = opt?.blankKeywords || opt?.blank_keywords || undefined;
 
           if (typeof opt === "string") {
             content = opt.trim();

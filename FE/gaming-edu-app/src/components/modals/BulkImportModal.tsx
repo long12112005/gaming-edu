@@ -84,7 +84,7 @@ export default function BulkImportModal({
         text: rawText.slice(0, 10000),
       });
 
-      let jsonStr = res.data?.data || res.data;
+      const jsonStr = res.data?.data || res.data;
       if (typeof jsonStr === "string") {
         // Parse JSON
         const items = JSON.parse(jsonStr);

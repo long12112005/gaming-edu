@@ -63,7 +63,7 @@ export const NavalQuestionHUD: React.FC<NavalQuestionHUDProps> = ({
   const [timeLeft, setTimeLeft] = useState<number>(30);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [textAnswer, setTextAnswer] = useState<string>("");
-  const [startTime, setStartTime] = useState<number>(Date.now());
+  const startTimeRef = useRef<number>(0);
   const timeoutReportedRef = useRef<boolean>(false);
 
   // Trạng thái cho dạng MATCHING (Ghép cặp tự động)
@@ -89,7 +89,7 @@ export const NavalQuestionHUD: React.FC<NavalQuestionHUDProps> = ({
       setTextAnswer("");
       setSelectedLeftId(null);
       setUserMatches({});
-      setStartTime(Date.now());
+      startTimeRef.current = Date.now();
       timeoutReportedRef.current = false;
     }
   }, [currentSlide, isMyTeamTurn, turnNumber]);
@@ -109,7 +109,8 @@ export const NavalQuestionHUD: React.FC<NavalQuestionHUDProps> = ({
   const handleSelectQuizOption = (optId: string) => {
     if (hasAnswered || timeLeft <= 0 || !currentSlide) return;
     setSelectedOptionId(optId);
-    const elapsedMs = Date.now() - startTime;
+    // eslint-disable-next-line react-hooks/purity
+    const elapsedMs = Math.max(100, Date.now() - (startTimeRef.current || Date.now()));
     onSubmit(currentSlide.id, optId, elapsedMs);
   };
 
@@ -117,7 +118,7 @@ export const NavalQuestionHUD: React.FC<NavalQuestionHUDProps> = ({
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (hasAnswered || timeLeft <= 0 || !currentSlide || !textAnswer.trim()) return;
-    const elapsedMs = Date.now() - startTime;
+    const elapsedMs = Math.max(100, Date.now() - (startTimeRef.current || Date.now()));
     // Gửi dạng mảng 1 phần tử cho backend FuzzyMatchingService
     const payload = JSON.stringify([textAnswer.trim()]);
     onSubmit(currentSlide.id, payload, elapsedMs);
@@ -141,7 +142,8 @@ export const NavalQuestionHUD: React.FC<NavalQuestionHUDProps> = ({
 
   const handleSubmitMatching = () => {
     if (hasAnswered || timeLeft <= 0 || !currentSlide) return;
-    const elapsedMs = Date.now() - startTime;
+    // eslint-disable-next-line react-hooks/purity
+    const elapsedMs = Math.max(100, Date.now() - (startTimeRef.current || Date.now()));
     const pairsPayload = Object.entries(userMatches).map(([leftId, rightContent]) => ({
       leftId,
       rightContent,

@@ -518,7 +518,7 @@ export default function ReportsPage() {
                         <h3 className="text-lg md:text-xl font-bold font-heading text-slate-900">{game.quizTitle}</h3>
                         <div className="flex items-center gap-4 mt-1.5 text-xs text-teal-800/70 font-semibold">
                           <span className="flex items-center gap-1">
-                            <Clock size={14} /> {new Date(game.createdAt || Date.now()).toLocaleDateString("vi-VN")}
+                            <Clock size={14} /> {game.createdAt ? new Date(game.createdAt).toLocaleDateString("vi-VN") : "Hôm nay"}
                           </span>
                           <span className="flex items-center gap-1">
                             <Users size={14} /> Chủ phòng: {game.hostNickname}

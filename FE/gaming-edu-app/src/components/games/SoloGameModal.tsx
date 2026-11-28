@@ -115,36 +115,6 @@ export default function SoloGameModal({
     totalPairs: number;
   } | null>(null);
 
-  // Khởi tạo lại khi mở modal
-  useEffect(() => {
-    if (isOpen && game) {
-      setGameState("intro");
-      setCurrentIndex(0);
-      setScore(0);
-      setStreak(0);
-      setCorrectCount(0);
-      setTotalElapsedTime(0);
-      setPlayerRank(null);
-      setPlayerName(userNickname || "Người Chơi");
-
-      // Reset question specific states
-      resetQuestionStates(0);
-
-      // Lấy bảng xếp hạng lưu trong localStorage hoặc mặc định
-      const storageKey = `leaderboard_game_${game.id}`;
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        try {
-          setCurrentLeaderboard(JSON.parse(saved));
-        } catch {
-          setCurrentLeaderboard(game.leaderboard);
-        }
-      } else {
-        setCurrentLeaderboard(game.leaderboard);
-      }
-    }
-  }, [isOpen, game, userNickname]);
-
   const currentQ: SoloQuestion = useMemo(() => {
     if (!game || !game.questions || game.questions.length === 0) {
       return {
@@ -186,6 +156,36 @@ export default function SoloGameModal({
       setShuffledRightList([]);
     }
   };
+
+  // Khởi tạo lại khi mở modal
+  useEffect(() => {
+    if (isOpen && game) {
+      setGameState("intro");
+      setCurrentIndex(0);
+      setScore(0);
+      setStreak(0);
+      setCorrectCount(0);
+      setTotalElapsedTime(0);
+      setPlayerRank(null);
+      setPlayerName(userNickname || "Người Chơi");
+
+      // Reset question specific states
+      resetQuestionStates(0);
+
+      // Lấy bảng xếp hạng lưu trong localStorage hoặc mặc định
+      const storageKey = `leaderboard_game_${game.id}`;
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        try {
+          setCurrentLeaderboard(JSON.parse(saved));
+        } catch {
+          setCurrentLeaderboard(game.leaderboard);
+        }
+      } else {
+        setCurrentLeaderboard(game.leaderboard);
+      }
+    }
+  }, [isOpen, game, userNickname]);
 
   // Timer countdown
   useEffect(() => {
