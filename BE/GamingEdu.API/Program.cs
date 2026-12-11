@@ -244,10 +244,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AllowFrontend", policy =>
     {
         policy
-            .WithOrigins(
-                "http://localhost:3000",  // Next.js dev
-                "http://localhost:5173"   // Vite dev (optional)
-            )
+            .SetIsOriginAllowed(_ => true)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials() // Bắt buộc cho SignalR
@@ -257,10 +254,7 @@ builder.Services.AddCors(options =>
     options.AddPolicy("GamingEduFrontend", policy =>
     {
         policy
-            .WithOrigins(
-                "http://localhost:3000",
-                "http://localhost:5173"
-            )
+            .SetIsOriginAllowed(_ => true)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()
@@ -327,7 +321,10 @@ if (args.Contains("--self-test"))
         sp.GetRequiredService<ICacheStore>(),
         sp.GetRequiredService<ILeaderboardStore>(),
         sp.GetRequiredService<IGameEngineFactory>(),
-        sp.GetRequiredService<INavalMapService>());
+        sp.GetRequiredService<INavalMapService>(),
+        sp.GetRequiredService<ApplicationDbContext>(),
+        sp.GetRequiredService<IRoomService>(),
+        sp.GetRequiredService<INavalCombatService>());
     var actionResult = await controller.RunAutomatedSelfTests() as Microsoft.AspNetCore.Mvc.OkObjectResult;
     Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(actionResult?.Value, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     return;

@@ -182,19 +182,27 @@ public abstract class BaseGameModeEngine : IGameModeEngine
             var correctOption = options.FirstOrDefault(o => o.IsCorrect) ?? options.FirstOrDefault();
             if (correctOption == null) return false;
 
-            // Kiểm tra BlankKeywords
+            var fuzzy = new FuzzyMatchingService();
+            string candidate = cleanAnswer;
+            if (candidate.StartsWith('[') && candidate.EndsWith(']'))
+            {
+                try
+                {
+                    var arr = JsonSerializer.Deserialize<List<string>>(candidate);
+                    if (arr is { Count: > 0 }) candidate = arr[0];
+                }
+                catch { }
+            }
+
             if (!string.IsNullOrEmpty(correctOption.BlankKeywords))
             {
                 var validKeywords = correctOption.BlankKeywords
                     .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                foreach (var kw in validKeywords)
-                {
-                    if (string.Equals(cleanAnswer, kw, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
+                if (fuzzy.IsMatchAny(candidate, validKeywords))
+                    return true;
             }
 
-            return string.Equals(cleanAnswer, correctOption.Content.Trim(), StringComparison.OrdinalIgnoreCase);
+            return fuzzy.IsMatch(candidate, correctOption.Content.Trim());
         }
 
         if (slide.Type.Equals("MATCHING", StringComparison.OrdinalIgnoreCase))

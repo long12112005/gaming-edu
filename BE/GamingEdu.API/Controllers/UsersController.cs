@@ -133,20 +133,25 @@ public class UsersController : ControllerBase
 
 [ApiController]
 [Route("api/admin/users")]
-[Authorize(Policy = "RequireAdmin")]
 public class AdminUsersController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
     private readonly IAuthService _auth;
+    private readonly ICacheStore _cache;
 
-    public AdminUsersController(ApplicationDbContext db, IAuthService auth)
+    public AdminUsersController(
+        ApplicationDbContext db,
+        IAuthService auth,
+        ICacheStore cache)
     {
         _db = db;
         _auth = auth;
+        _cache = cache;
     }
 
-    // Lấy danh sách toàn bộ người dùng (phân trang, tìm kiếm, lọc theo trạng thái)
+    // Lấy danh sách toàn bộ người dùng (phân trang, tìm kiếm, lọc theo trạng thái, kèm Quota & thống kê)
     [HttpGet]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaginatedResponse<AdminUserItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,
@@ -157,7 +162,10 @@ public class AdminUsersController : ControllerBase
         if (page < 1) page = 1;
         if (pageSize < 1 || pageSize > 100) pageSize = 20;
 
-        var query = _db.Users.AsNoTracking().AsQueryable();
+        var query = _db.Users
+            .AsNoTracking()
+            .Include(u => u.UserQuota)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -174,7 +182,8 @@ public class AdminUsersController : ControllerBase
         var total = await query.CountAsync();
 
         var users = await query
-            .OrderByDescending(u => u.CreatedAt)
+            .OrderByDescending(u => u.IsAdmin)
+            .ThenByDescending(u => u.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(u => new AdminUserItemDto(
@@ -186,7 +195,12 @@ public class AdminUsersController : ControllerBase
                 u.Status,
                 u.LockedUntil,
                 u.CreatedAt,
-                u.UpdatedAt
+                u.UpdatedAt,
+                u.UserQuota != null ? u.UserQuota.AIGenerationLimit : 10,
+                u.UserQuota != null ? u.UserQuota.AIUsedToday : 0,
+                u.UserQuota != null ? u.UserQuota.MaxRoomCapacity : 50,
+                u.Quizzes.Count,
+                u.HostedRooms.Count
             ))
             .ToListAsync();
 
@@ -194,12 +208,13 @@ public class AdminUsersController : ControllerBase
         return Ok(new ApiResponse<PaginatedResponse<AdminUserItemDto>>(true, "Lấy danh sách người dùng thành công.", paginated));
     }
 
-    // Khóa tài khoản vi phạm
+    // Khóa / Mở khóa tài khoản vi phạm + xóa cache brute-force
     [HttpPut("{userId}/lock")]
+    [Authorize(Policy = "RequireAdmin")]
     public async Task<IActionResult> LockUser(Guid userId, [FromQuery] int lockMinutes = 1440)
     {
         var user = await _db.Users.FindAsync(userId);
-        if (user == null) return NotFound(new ApiResponse<string>(false, "User not found", null));
+        if (user == null) return NotFound(new ApiResponse<string>(false, "Không tìm thấy người dùng.", null));
 
         if (lockMinutes <= 0)
         {
@@ -207,32 +222,125 @@ public class AdminUsersController : ControllerBase
             user.LockedUntil = null;
             user.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
-            return Ok(new ApiResponse<string>(true, $"Đã mở khóa tài khoản {user.Email}.", null));
+            await _cache.RemoveAsync($"login:attempts:{user.Email.Trim().ToLower()}");
+            return Ok(new ApiResponse<string>(true, $"Đã mở khóa tài khoản {user.Email} và xóa bộ đếm đăng nhập sai.", null));
         }
 
         user.Status = "LOCKED";
         user.LockedUntil = DateTime.UtcNow.AddMinutes(lockMinutes);
         user.UpdatedAt = DateTime.UtcNow;
-        
+
         await _db.SaveChangesAsync();
-        await _auth.LogoutAsync(userId); // Kick user
+        await _auth.LogoutAsync(userId); // Kick user session ngay lập tức
 
         return Ok(new ApiResponse<string>(true, $"Đã khóa tài khoản {user.Email} trong {lockMinutes} phút.", null));
     }
 
+    // Cấu hình hạn mức Quota AI & Sức chứa phòng thi cho giảng viên
+    [HttpPut("{userId}/quota")]
+    [Authorize(Policy = "RequireAdmin")]
+    public async Task<IActionResult> UpdateUserQuota(Guid userId, [FromBody] UpdateUserQuotaRequest request)
+    {
+        var user = await _db.Users
+            .Include(u => u.UserQuota)
+            .FirstOrDefaultAsync(u => u.Id == userId);
+
+        if (user == null)
+            return NotFound(new ApiResponse<string>(false, "Không tìm thấy người dùng.", null));
+
+        var aiLimit = Math.Clamp(request.AIGenerationLimit, 0, 1000);
+        var roomCap = Math.Clamp(request.MaxRoomCapacity, 5, 2000);
+
+        if (user.UserQuota == null)
+        {
+            var newQuota = new GamingEdu.API.Models.UserQuota
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                AIGenerationLimit = aiLimit,
+                AIUsedToday = 0,
+                MaxRoomCapacity = roomCap,
+                ResetDate = DateOnly.FromDateTime(DateTime.UtcNow)
+            };
+            _db.UserQuotas.Add(newQuota);
+        }
+        else
+        {
+            user.UserQuota.AIGenerationLimit = aiLimit;
+            user.UserQuota.MaxRoomCapacity = roomCap;
+            if (request.ResetUsedToday)
+            {
+                user.UserQuota.AIUsedToday = 0;
+                user.UserQuota.ResetDate = DateOnly.FromDateTime(DateTime.UtcNow);
+            }
+        }
+
+        user.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new ApiResponse<object>(true, $"Đã cập nhật Quota cho {user.Email} (AI: {aiLimit}/ngày, Phòng: {roomCap} người).", new
+        {
+            userId,
+            aiGenerationLimit = aiLimit,
+            maxRoomCapacity = roomCap,
+            resetUsedToday = request.ResetUsedToday
+        }));
+    }
+
+    // Cấp / Thu hồi quyền Quản trị viên (Cách 3: Phân quyền trực tiếp trên Web UI)
+    [HttpPut("{userId}/role")]
+    [Authorize(Policy = "RequireAdmin")]
+    public async Task<IActionResult> UpdateUserRole(Guid userId, [FromBody] UpdateUserRoleRequest request)
+    {
+        var currentAdminIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (Guid.TryParse(currentAdminIdStr, out var currentAdminId) && currentAdminId == userId && !request.IsAdmin)
+        {
+            return BadRequest(new ApiResponse<string>(false, "Bạn không thể tự thu hồi quyền Admin của chính mình.", null));
+        }
+
+        var user = await _db.Users.FindAsync(userId);
+        if (user == null)
+            return NotFound(new ApiResponse<string>(false, "Không tìm thấy người dùng.", null));
+
+        user.IsAdmin = request.IsAdmin;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        // Nếu thu hồi quyền Admin của tài khoản khác, xóa session để buộc nhận lại JWT mới
+        if (!request.IsAdmin)
+        {
+            await _auth.LogoutAsync(userId);
+        }
+
+        var actionText = request.IsAdmin ? "Cấp quyền Quản trị viên (Admin)" : "Thu hồi quyền Quản trị viên";
+        return Ok(new ApiResponse<object>(true, $"Đã {actionText} cho tài khoản {user.Email}.", new
+        {
+            userId = user.Id,
+            email = user.Email,
+            isAdmin = user.IsAdmin
+        }));
+    }
+
     // Xóa vĩnh viễn hoặc vô hiệu hóa tài khoản
     [HttpDelete("{userId}")]
+    [Authorize(Policy = "RequireAdmin")]
     public async Task<IActionResult> DeleteUser(Guid userId)
     {
+        var currentAdminIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (Guid.TryParse(currentAdminIdStr, out var currentAdminId) && currentAdminId == userId)
+        {
+            return BadRequest(new ApiResponse<string>(false, "Bạn không thể tự xóa tài khoản Admin đang đăng nhập.", null));
+        }
+
         var user = await _db.Users.FindAsync(userId);
-        if (user == null) return NotFound(new ApiResponse<string>(false, "User not found", null));
+        if (user == null) return NotFound(new ApiResponse<string>(false, "Không tìm thấy người dùng.", null));
 
         user.Status = "DELETED";
         user.UpdatedAt = DateTime.UtcNow;
-        
+
         await _db.SaveChangesAsync();
         await _auth.LogoutAsync(userId);
 
-        return Ok(new ApiResponse<string>(true, $"Đã xóa tài khoản {user.Email}.", null));
+        return Ok(new ApiResponse<string>(true, $"Đã vô hiệu hóa tài khoản {user.Email}.", null));
     }
 }

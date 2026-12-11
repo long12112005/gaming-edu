@@ -7,9 +7,11 @@ import { api } from "@/lib/api";
 import Cookies from "js-cookie";
 import { useEffect, Suspense } from "react";
 import SiteHeader from "@/components/layout/SiteHeader";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 function PlayJoinForm() {
   const router = useRouter();
+  const { openAuthPrompt } = useAuthModalStore();
   const searchParams = useSearchParams();
   const [pin, setPin] = useState(searchParams.get("pin") || "");
   const [nickname, setNickname] = useState("");
@@ -24,6 +26,11 @@ function PlayJoinForm() {
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("tham gia phòng chơi", pin.trim() ? `/play?pin=${encodeURIComponent(pin.trim())}` : "/play");
+      return;
+    }
 
     if (!pin.trim()) {
       setError("Vui lòng nhập mã PIN phòng chơi");
@@ -72,7 +79,6 @@ function PlayJoinForm() {
               <Compass size={32} />
             </div>
             <h1 className="text-3xl font-black font-heading text-slate-900 tracking-tight">Tham Gia Phòng Chơi</h1>
-            <p className="text-sm text-slate-500 max-w-xs">Nhập mã PIN phòng để bắt đầu làm bài trắc nghiệm cùng bạn bè</p>
           </div>
 
           {/* Pin Entry Card */}

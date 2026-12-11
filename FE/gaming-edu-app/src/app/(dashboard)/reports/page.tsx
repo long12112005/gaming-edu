@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Cookies from "js-cookie";
 import {
@@ -89,6 +90,7 @@ export interface RoomDetailReport {
 }
 
 export default function ReportsPage() {
+  const router = useRouter();
   const { isAuthenticated } = useAuthStore();
   const [activeTab, setActiveTab] = useState<TabType>("hosted");
 
@@ -170,8 +172,14 @@ export default function ReportsPage() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated && !Cookies.get("token")) {
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("xem lịch sử và báo cáo phòng chơi")}&redirect=${encodeURIComponent("/reports")}`
+      );
+      return;
+    }
     fetchReports();
-  }, [fetchReports]);
+  }, [isAuthenticated, router, fetchReports]);
 
   // Tải báo cáo Excel qua GET /api/rooms/{id}/export
   const handleDownloadExcel = async (roomId: string, title: string) => {
@@ -255,9 +263,6 @@ export default function ReportsPage() {
             <h1 className="text-3xl md:text-4xl font-extrabold text-[#0F172A] tracking-tight font-heading">
               Lịch Sử Phòng Chơi & Báo Cáo
             </h1>
-            <p className="text-slate-500 mt-2 text-sm md:text-base max-w-xl">
-              Theo dõi kết quả thi đấu, thứ hạng thí sinh và xuất báo cáo kết quả chi tiết dưới định dạng Excel (.xlsx).
-            </p>
           </div>
           <div className="w-16 h-16 rounded-[18px] bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shadow-sm shrink-0">
             <BarChart3 size={32} />

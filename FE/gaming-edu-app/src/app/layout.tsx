@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Be_Vietnam_Pro } from "next/font/google";
 import "./globals.css";
 import "@/styles/gameEffects.css";
 import QueryProvider from "@/components/providers/QueryProvider";
+import AuthRequiredModal from "@/components/modals/AuthRequiredModal";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["vietnamese", "latin"],
@@ -42,7 +43,10 @@ export default function RootLayout({
         className={`${plusJakartaSans.variable} ${beVietnamPro.variable} font-sans min-h-full antialiased bg-[#F8FAFC] text-slate-900 transition-colors duration-200`}
         suppressHydrationWarning
       >
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          {children}
+          <AuthRequiredModal />
+        </QueryProvider>
       </body>
     </html>
   );

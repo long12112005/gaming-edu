@@ -76,7 +76,9 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!isAuthenticated && !Cookies.get("token")) {
-      router.push("/auth");
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("xem và cập nhật hồ sơ cá nhân")}&redirect=${encodeURIComponent("/profile")}`
+      );
       return;
     }
 
@@ -207,12 +209,8 @@ export default function ProfilePage() {
                 className="mt-4 w-full py-2.5 px-4 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center gap-2 border border-indigo-200/80 shadow-xs hover:shadow transition-all group"
               >
                 <Upload size={14} className="text-indigo-600 group-hover:-translate-y-0.5 transition-transform" />
-                <span>Tải Ảnh Từ Máy (Cắt 1:1)</span>
+                <span>Tải Ảnh Từ Máy</span>
               </button>
-
-              <span className="text-[10px] text-slate-400 mt-1.5 font-medium">
-                Tự động cắt chuẩn tỷ lệ 1:1 vuông
-              </span>
             </div>
 
             {/* CỘT PHẢI: THÔNG TIN & STUDIO TÙY BIẾN AVATAR + KHUNG VIỀN */}

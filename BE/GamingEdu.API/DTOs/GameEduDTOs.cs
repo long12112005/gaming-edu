@@ -78,7 +78,26 @@ public record AdminUserItemDto(
     string Status,
     DateTime? LockedUntil,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    int AIGenerationLimit = 10,
+    int AIUsedToday = 0,
+    int MaxRoomCapacity = 50,
+    int QuizzesCount = 0,
+    int RoomsCount = 0
+);
+
+public record UpdateUserQuotaRequest(
+    int AIGenerationLimit,
+    int MaxRoomCapacity,
+    bool ResetUsedToday = false
+);
+
+public record UpdateUserRoleRequest(
+    bool IsAdmin
+);
+
+public record UpdateQuizVisibilityRequest(
+    bool IsPublic
 );
 
 // ─── Quiz DTOs ─────────────────────────────────────────────────────────────

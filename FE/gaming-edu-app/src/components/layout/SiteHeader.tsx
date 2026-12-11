@@ -4,48 +4,63 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Cookies from "js-cookie";
-import { 
-  LogIn, 
-  LogOut, 
-  User, 
-  LayoutDashboard, 
-  ChevronDown, 
+import {
+  LogIn,
+  LogOut,
+  User,
+  LayoutDashboard,
   Sparkles,
   BookOpen,
   Users,
   Shield,
   Gamepad2,
   BarChart3,
-  PlusCircle,
-  Hash,
   Bell,
   Play,
   X,
   CheckCheck,
-  Menu
+  Menu,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 import CreateRoomModal from "@/components/modals/CreateRoomModal";
 import { useNotificationHub } from "@/hooks/useNotificationHub";
 import AvatarWithFrame from "@/components/common/AvatarWithFrame";
 import ThemeToggleButton from "@/components/common/ThemeToggleButton";
 
-const NAV_ITEMS = [
+const NAV_ITEMS: {
+  label: string;
+  href: string;
+  requiresAuth?: boolean;
+  featureDesc?: string;
+}[] = [
   { label: "Trang Chủ", href: "/" },
   { label: "Thư Viện Đề", href: "/library" },
-  { label: "Không Gian Nhóm", href: "/groups" },
-  { label: "Tạo Đề Mới", href: "/quiz/create" },
-  { label: "Báo Cáo", href: "/reports" },
+  {
+    label: "Không Gian Nhóm",
+    href: "/groups",
+    requiresAuth: true,
+    featureDesc: "quản lý Không Gian Nhóm",
+  },
+  {
+    label: "Tạo Đề Mới",
+    href: "/quiz/create",
+    requiresAuth: true,
+    featureDesc: "tạo bộ đề học tập mới",
+  },
+  {
+    label: "Báo Cáo",
+    href: "/reports",
+    requiresAuth: true,
+    featureDesc: "xem lịch sử và báo cáo phòng chơi",
+  },
 ];
 
-/**
- * Thanh menu chính Gaming Edu phong cách Dual-Tone Modern Gamified SaaS
- * Kết hợp thông báo Realtime, AI Quota badge và Quản lý phòng thi đấu
- */
 export default function SiteHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isAuthenticated, logout } = useAuthStore();
+  const { openAuthPrompt } = useAuthModalStore();
   const [mounted, setMounted] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
@@ -87,6 +102,36 @@ export default function SiteHeader() {
 
   const loggedIn = mounted && (isAuthenticated || !!Cookies.get("token"));
 
+  const aiLimit = user?.quota?.aiGenerationLimit ?? user?.ai_generation_limit ?? 10;
+  const aiUsed = user?.quota?.aiUsedToday ?? user?.ai_used_today ?? 0;
+  const aiRemaining = Math.max(0, aiLimit - aiUsed);
+
+  const handleNavClick = (
+    e: React.MouseEvent,
+    item: { href: string; requiresAuth?: boolean; featureDesc?: string }
+  ) => {
+    setMobileMenuOpen(false);
+    if (item.requiresAuth && !isUserLoggedIn()) {
+      e.preventDefault();
+      openAuthPrompt(item.featureDesc || "sử dụng tính năng này", item.href);
+    }
+  };
+
+  const handleCreateGroupClick = (e: React.MouseEvent) => {
+    if (!isUserLoggedIn()) {
+      e.preventDefault();
+      openAuthPrompt("tạo hoặc tham gia Không Gian Nhóm", "/groups");
+    }
+  };
+
+  const handleAiBadgeClick = () => {
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("sử dụng tính năng Tạo đề bằng AI", "/quiz/create");
+      return;
+    }
+    router.push("/quiz/create");
+  };
+
   const handleLogout = () => {
     setUserDropdownOpen(false);
     setNotifDropdownOpen(false);
@@ -106,23 +151,31 @@ export default function SiteHeader() {
               <span className="text-xl">🎮</span>
               <span>
                 Bạn được mời tham gia phòng thi đấu{" "}
-                <span className="text-amber-300 font-extrabold">{activeInvite.quizTitle || "Gaming Edu"}</span>{" "}
-                (PIN: <span className="font-mono bg-black/25 px-2 py-0.5 rounded-lg text-amber-200">{activeInvite.pinCode}</span>)!
+                <span className="text-amber-300 font-extrabold">
+                  {activeInvite.quizTitle || "Gaming Edu"}
+                </span>{" "}
+                (PIN:{" "}
+                <span className="font-mono bg-black/25 px-2 py-0.5 rounded-lg text-amber-200">
+                  {activeInvite.pinCode}
+                </span>
+                )!
               </span>
             </div>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => {
                   dismissInvite();
                   router.push(`/play/${activeInvite.pinCode}`);
                 }}
-                className="bg-amber-400 hover:bg-amber-300 text-slate-900 font-black px-4 py-1.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+                className="bg-amber-400 hover:bg-amber-300 text-slate-900 font-black px-4 py-1.5 rounded-xl text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer"
               >
                 <Play size={13} className="fill-current" /> Tham Gia Ngay
               </button>
               <button
+                type="button"
                 onClick={dismissInvite}
-                className="p-1.5 hover:bg-white/20 rounded-xl transition-colors text-white/80"
+                className="p-1.5 hover:bg-white/20 rounded-xl transition-colors text-white/80 cursor-pointer"
                 title="Bỏ qua"
               >
                 <X size={16} />
@@ -153,16 +206,18 @@ export default function SiteHeader() {
             </Link>
 
             {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1.5 shrink-0">
+            <nav className="hidden md:flex items-center gap-0.5 xl:gap-1.5 shrink-0">
               {NAV_ITEMS.map((item) => {
                 const isActive =
                   pathname === item.href ||
-                  (item.href === "/library" && pathname.startsWith("/quizzes")) ||
+                  (item.href === "/library" &&
+                    (pathname.startsWith("/quizzes") || pathname.startsWith("/explore"))) ||
                   (item.href === "/" && (pathname === "/" || pathname === "/home"));
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    onClick={(e) => handleNavClick(e, item)}
                     className={`px-2.5 xl:px-3.5 py-1.5 rounded-xl text-xs xl:text-sm font-semibold transition-all whitespace-nowrap shrink-0 inline-block ${
                       isActive
                         ? "bg-purple-50 text-purple-700 font-bold"
@@ -189,30 +244,39 @@ export default function SiteHeader() {
             </nav>
           </div>
 
-          {/* Right Action Hub theo chuẩn Ảnh 1 */}
+          {/* Right Action Hub */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Nút Tạo Nhóm */}
             <Link
               href="/groups"
+              onClick={handleCreateGroupClick}
               className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-purple-400 text-purple-700 hover:bg-purple-50 font-bold text-xs transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <span className="whitespace-nowrap">Tạo Nhóm</span>
             </Link>
 
-            {/* Badge Lượt tạo AI: 10/10 */}
-            <div 
-              className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F59E0B] text-white text-xs font-bold shadow-sm shadow-amber-500/20 whitespace-nowrap shrink-0"
-              title="Hạn mức sinh đề bằng AI hôm nay"
+            {/* Badge Lượt tạo AI */}
+            <button
+              type="button"
+              onClick={handleAiBadgeClick}
+              className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs font-bold shadow-sm shadow-amber-500/20 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              title={
+                loggedIn
+                  ? `Còn ${aiRemaining}/${aiLimit} lượt sinh đề AI hôm nay`
+                  : "Đăng nhập để sử dụng tính năng Tạo đề bằng AI"
+              }
             >
               <Sparkles size={13} className="text-white animate-pulse shrink-0" />
-              <span className="whitespace-nowrap">Lượt tạo AI: 10/10</span>
-            </div>
+              <span className="whitespace-nowrap">
+                {loggedIn ? `Lượt tạo AI: ${aiRemaining}/${aiLimit}` : "Tạo Đề AI"}
+              </span>
+            </button>
 
             {/* Mobile Menu Toggle Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-xl text-slate-700 hover:bg-slate-100 lg:hidden shrink-0"
+              className="p-2 rounded-xl text-slate-700 hover:bg-slate-100 md:hidden shrink-0 cursor-pointer"
               title="Menu"
               aria-label="Menu"
             >
@@ -225,11 +289,12 @@ export default function SiteHeader() {
                 {/* Chuông thông báo Realtime */}
                 <div className="relative" ref={notifRef}>
                   <button
+                    type="button"
                     onClick={() => {
                       setNotifDropdownOpen((prev) => !prev);
                       if (!notifDropdownOpen) markAllAsRead();
                     }}
-                    className="relative p-2 rounded-xl border border-slate-200/80 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
+                    className="relative p-2 rounded-xl border border-slate-200/80 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
                     title="Thông báo"
                     aria-label="Thông báo"
                   >
@@ -250,8 +315,9 @@ export default function SiteHeader() {
                         </span>
                         {notifications.length > 0 && (
                           <button
+                            type="button"
                             onClick={markAllAsRead}
-                            className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                            className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
                           >
                             <CheckCheck size={13} />
                             Đã đọc tất cả
@@ -281,13 +347,15 @@ export default function SiteHeader() {
                               </p>
                               {n.type === "INVITE_ROOM" && n.pinCode && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     setNotifDropdownOpen(false);
                                     router.push(`/play/${n.pinCode}`);
                                   }}
-                                  className="mt-1 self-start inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1 rounded-lg text-[11px] shadow-xs transition-colors"
+                                  className="mt-1 self-start inline-flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1 rounded-lg text-[11px] shadow-xs transition-colors cursor-pointer"
                                 >
-                                  <Play size={10} className="fill-current" /> Vào Phòng (PIN: {n.pinCode})
+                                  <Play size={10} className="fill-current" /> Vào Phòng (PIN:{" "}
+                                  {n.pinCode})
                                 </button>
                               )}
                             </div>
@@ -298,11 +366,12 @@ export default function SiteHeader() {
                   )}
                 </div>
 
-                {/* Profile Dropdown theo chuẩn Ảnh 1 */}
+                {/* Profile Dropdown */}
                 <div className="relative" ref={dropdownRef}>
                   <button
+                    type="button"
                     onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                    className="flex items-center gap-2.5 p-1 pr-2 rounded-2xl hover:bg-slate-100 transition-colors"
+                    className="flex items-center gap-2.5 p-1 pr-2 rounded-2xl hover:bg-slate-100 transition-colors cursor-pointer"
                   >
                     <div className="text-right hidden sm:block">
                       <div className="text-xs font-black text-slate-800 leading-tight">
@@ -331,6 +400,14 @@ export default function SiteHeader() {
 
                       <div className="p-1 space-y-0.5">
                         <Link
+                          href="/dashboard"
+                          onClick={() => setUserDropdownOpen(false)}
+                          className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                        >
+                          <LayoutDashboard size={15} className="text-slate-400" />
+                          <span>Bảng điều khiển</span>
+                        </Link>
+                        <Link
                           href="/profile"
                           onClick={() => setUserDropdownOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
@@ -347,7 +424,7 @@ export default function SiteHeader() {
                           <span>Không gian nhóm</span>
                         </Link>
                         <Link
-                          href="/library"
+                          href="/quizzes"
                           onClick={() => setUserDropdownOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
                         >
@@ -376,8 +453,9 @@ export default function SiteHeader() {
 
                       <div className="p-1 border-t border-slate-100">
                         <button
+                          type="button"
                           onClick={handleLogout}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                         >
                           <LogOut size={15} />
                           <span>Đăng xuất</span>
@@ -387,7 +465,6 @@ export default function SiteHeader() {
                   )}
                 </div>
 
-                {/* Nút đổi giao diện Sáng / Tối bên cạnh ảnh đại diện */}
                 <ThemeToggleButton />
               </div>
             ) : (
@@ -407,12 +484,12 @@ export default function SiteHeader() {
 
         {/* Mobile Dropdown Menu */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3 shadow-lg space-y-1 animate-in fade-in slide-in-from-top-2">
+          <div className="md:hidden border-t border-slate-200 bg-white/95 backdrop-blur-md px-4 py-3 shadow-lg space-y-1 animate-in fade-in slide-in-from-top-2">
             {NAV_ITEMS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
+                onClick={(e) => handleNavClick(e, item)}
                 className={`block px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors ${
                   pathname === item.href
                     ? "bg-purple-50 text-purple-700 font-bold"

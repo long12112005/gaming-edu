@@ -7,6 +7,7 @@ import { BookOpen, Sparkles, ArrowRight, Globe, Lock, Layers, Zap, CheckCircle2,
 import SiteHeader from "@/components/layout/SiteHeader";
 import BulkImportModal from "@/components/modals/BulkImportModal";
 import { ParsedSlide } from "@/lib/quizParser";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 const TOPICS = [
   { value: "NGÔN NGỮ", label: "Ngôn Ngữ / Ngoại Ngữ", icon: "🌐", desc: "Anh, Hàn, Nhật, Trung, Pháp..." },
@@ -44,6 +45,15 @@ function CreateQuizContent() {
 
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [importedCount, setImportedCount] = useState(0);
+  const { openAuthPrompt } = useAuthModalStore();
+
+  useEffect(() => {
+    if (!isUserLoggedIn()) {
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("tạo bộ đề học tập mới")}&redirect=${encodeURIComponent("/quiz/create")}`
+      );
+    }
+  }, [router]);
 
   const isFromRoom =
     fromParam === "create_room" ||
@@ -87,6 +97,10 @@ function CreateQuizContent() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("tạo bộ đề học tập mới", "/quiz/create");
+      return;
+    }
     if (!title.trim()) {
       setError("Vui lòng nhập tên bộ đề trắc nghiệm.");
       return;
@@ -135,9 +149,6 @@ function CreateQuizContent() {
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-heading font-black text-[#0F172A] tracking-tight">
               Tạo Bộ Đề Học Tập Mới
             </h1>
-            <p className="text-slate-500 font-medium text-xs sm:text-sm max-w-md mx-auto">
-              Nhập tiêu đề và chọn phân loại để bắt đầu soạn câu hỏi trắc nghiệm, hình ảnh & tương tác thời gian thực.
-            </p>
           </div>
 
           {/* Banner Nhập Nhanh Hàng Loạt */}
@@ -148,12 +159,8 @@ function CreateQuizContent() {
               </div>
               <div>
                 <div className="font-heading font-extrabold text-xs sm:text-sm text-amber-950 flex items-center gap-1.5">
-                  <span>Bạn đã có sẵn tài liệu hoặc file Excel?</span>
-                  <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 text-[10px] font-bold">Khuyên dùng</span>
+                  <span>Nhập Nhanh Từ Tài Liệu / Excel</span>
                 </div>
-                <p className="text-[11px] text-amber-800/80 font-medium">
-                  Tự động bóc tách Trắc nghiệm, Ghép cặp và Điền khuyết từ Word/PDF hoặc dán bảng tính Excel chỉ trong 1 cú click!
-                </p>
                 {importedCount > 0 && (
                   <div className="flex items-center gap-1.5 text-emerald-700 text-xs font-bold mt-1">
                     <CheckCircle2 size={13} />

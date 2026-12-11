@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 import SiteHeader from "@/components/layout/SiteHeader";
 import CreateRoomModal from "@/components/modals/CreateRoomModal";
 
@@ -72,6 +73,7 @@ function LibraryContent() {
   const selectedQuizParam = searchParams.get("selectedQuiz");
 
   const { isAuthenticated, user } = useAuthStore();
+  const { openAuthPrompt } = useAuthModalStore();
 
   const [activeTab, setActiveTab] = useState<"community" | "mine">("community");
   const [quizzes, setQuizzes] = useState<QuizItem[]>([]);
@@ -90,15 +92,22 @@ function LibraryContent() {
 
   useEffect(() => {
     if (openCreateRoomParam === "true") {
+      if (typeof window !== "undefined") {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+      if (!isUserLoggedIn()) {
+        const redirectTarget = selectedQuizParam
+          ? `/library?openCreateRoom=true&selectedQuiz=${encodeURIComponent(selectedQuizParam)}`
+          : "/library?openCreateRoom=true";
+        openAuthPrompt("tạo phòng chơi", redirectTarget);
+        return;
+      }
       setCreateRoomModal({
         isOpen: true,
         quizId: selectedQuizParam || undefined,
       });
-      if (typeof window !== "undefined") {
-        window.history.replaceState({}, "", window.location.pathname);
-      }
     }
-  }, [openCreateRoomParam, selectedQuizParam]);
+  }, [openCreateRoomParam, selectedQuizParam, openAuthPrompt]);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{
     isOpen: boolean;
@@ -153,17 +162,23 @@ function LibraryContent() {
 
   // Clone bộ đề
   const handleCloneQuiz = async (quiz: QuizItem) => {
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("nhân bản bộ đề về kho cá nhân", "/library");
+      return;
+    }
     try {
       setActionLoadingId(quiz.id);
       const res = await api.post(`/quizzes/${quiz.id}/clone`);
       if (res.data?.success) {
         setToastMsg({ text: `Đã nhân bản bộ đề "${quiz.title}" vào kho của bạn!`, type: "success" });
       } else {
-        setToastMsg({ text: `Đã sao chép "${quiz.title}" thành công!`, type: "success" });
+        setToastMsg({ text: res.data?.message || "Không thể nhân bản bộ đề.", type: "error" });
       }
-    } catch {
-      // Giả lập thành công cho trải nghiệm mượt mà nếu offline
-      setToastMsg({ text: `Đã sao chép "${quiz.title}" vào kho bộ đề của bạn!`, type: "success" });
+    } catch (err: any) {
+      setToastMsg({
+        text: err.response?.data?.message || "Không thể nhân bản bộ đề. Vui lòng thử lại.",
+        type: "error",
+      });
     } finally {
       setActionLoadingId(null);
     }
@@ -171,6 +186,13 @@ function LibraryContent() {
 
   // Mở phòng thi
   const handleOpenRoom = (quiz: QuizItem) => {
+    if (!isUserLoggedIn()) {
+      openAuthPrompt(
+        "mở phòng chơi từ bộ đề này",
+        `/library?openCreateRoom=true&selectedQuiz=${encodeURIComponent(quiz.id)}`
+      );
+      return;
+    }
     setCreateRoomModal({
       isOpen: true,
       quizId: quiz.id,
@@ -210,21 +232,31 @@ function LibraryContent() {
             <h1 className="text-3xl md:text-4xl font-extrabold text-[#0F172A] font-heading tracking-tight">
               Thư Viện Bài Giảng & Đề Thi
             </h1>
-            <p className="text-slate-500 text-sm md:text-base mt-2">
-              Khám phá hàng nghìn bộ câu hỏi trắc nghiệm chất lượng cao từ cộng đồng giáo viên hoặc tự tạo bộ đề của riêng bạn với sự hỗ trợ của trí tuệ nhân tạo.
-            </p>
           </div>
 
           <div className="flex items-center gap-3 relative z-10 shrink-0 w-full md:w-auto">
             <button
-              onClick={() => setCreateRoomModal({ isOpen: true })}
-              className="flex-1 md:flex-initial px-5 py-3 rounded-[12px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+              type="button"
+              onClick={() => {
+                if (!isUserLoggedIn()) {
+                  openAuthPrompt("tạo phòng chơi", "/library?openCreateRoom=true");
+                  return;
+                }
+                setCreateRoomModal({ isOpen: true });
+              }}
+              className="flex-1 md:flex-initial px-5 py-3 rounded-[12px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Gamepad2 size={16} />
               <span>Tạo Phòng Chơi</span>
             </button>
             <Link
               href="/quiz/create"
+              onClick={(e) => {
+                if (!isUserLoggedIn()) {
+                  e.preventDefault();
+                  openAuthPrompt("tạo bộ đề mới với AI", "/quiz/create");
+                }
+              }}
               className="flex-1 md:flex-initial px-5 py-3 rounded-[12px] bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 hover:opacity-90 text-white font-bold text-sm shadow-md shadow-indigo-500/20 transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 font-heading"
             >
               <Sparkles size={16} />
@@ -276,8 +308,15 @@ function LibraryContent() {
                 <span>Khám Phá Cộng Đồng</span>
               </button>
               <button
-                onClick={() => setActiveTab("mine")}
-                className={`px-4 py-2 rounded-[10px] text-sm font-bold transition-all flex items-center gap-2 ${
+                type="button"
+                onClick={() => {
+                  if (!isUserLoggedIn()) {
+                    openAuthPrompt("xem và quản lý bộ đề của bạn", "/library");
+                    return;
+                  }
+                  setActiveTab("mine");
+                }}
+                className={`px-4 py-2 rounded-[10px] text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${
                   activeTab === "mine"
                     ? "bg-white text-indigo-600 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
@@ -374,6 +413,12 @@ function LibraryContent() {
             </p>
             <Link
               href="/quiz/create"
+              onClick={(e) => {
+                if (!isUserLoggedIn()) {
+                  e.preventDefault();
+                  openAuthPrompt("tạo bộ đề học tập mới", "/quiz/create");
+                }
+              }}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[12px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-all"
             >
               <Plus size={16} />
@@ -400,9 +445,20 @@ function LibraryContent() {
                   </div>
 
                   {/* Title & Desc */}
-                  <h3 className="text-lg font-bold text-[#0F172A] group-hover:text-indigo-600 transition-colors line-clamp-2 mb-2 font-heading min-h-[56px]">
-                    {quiz.title}
-                  </h3>
+                  <Link
+                    href={`/quiz/${quiz.id}`}
+                    onClick={(e) => {
+                      if (!isUserLoggedIn()) {
+                        e.preventDefault();
+                        openAuthPrompt("xem chi tiết và sử dụng bộ đề", `/quiz/${quiz.id}`);
+                      }
+                    }}
+                    className="block"
+                  >
+                    <h3 className="text-lg font-bold text-[#0F172A] group-hover:text-indigo-600 transition-colors line-clamp-2 mb-2 font-heading min-h-[56px]">
+                      {quiz.title}
+                    </h3>
+                  </Link>
                   <p className="text-slate-500 text-xs line-clamp-2 mb-4 leading-relaxed">
                     {quiz.description || "Bộ đề tương tác cao với nhiều dạng câu hỏi phong phú, hình ảnh sinh động."}
                   </p>

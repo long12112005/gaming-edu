@@ -1,19 +1,29 @@
-import axios from 'axios';
-import Cookies from 'js-cookie';
+import axios from "axios";
+import Cookies from "js-cookie";
+import { useAuthStore } from "@/store/useAuthStore";
 
-const rawUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-const API_BASE_URL = rawUrl.endsWith('/api') ? rawUrl : `${rawUrl.replace(/\/+$/, '')}/api`;
+const rawUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const configuredApiUrl = rawUrl.endsWith("/api")
+  ? rawUrl
+  : `${rawUrl.replace(/\/+$/, "")}/api`;
 
 export const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: configuredApiUrl,
   headers: {
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   },
 });
 
-// Interceptor to attach JWT token
+// Interceptor to dynamically route via same-origin /api proxy when opened via LAN IP (e.g. 172.20.10.4:3000)
+// and attach JWT token
 api.interceptors.request.use((config) => {
-  const token = Cookies.get('token');
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      config.baseURL = "/api";
+    }
+  }
+  const token = Cookies.get("token");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -25,16 +35,30 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      const url = error.config?.url || '';
-      const isAuthEndpoint = url.includes('/auth/login') || url.includes('/auth/register');
-      
-      if (!isAuthEndpoint && typeof window !== 'undefined') {
-        Cookies.remove('token');
-        Cookies.remove('user');
-        
-        // Redirect to login if on a protected route
-        if (!window.location.pathname.startsWith('/auth')) {
-          window.location.href = '/auth?mode=login&expired=true';
+      const url = error.config?.url || "";
+      const isAuthEndpoint =
+        url.includes("/auth/login") ||
+        url.includes("/auth/register") ||
+        url.includes("/auth/forgot-password") ||
+        url.includes("/auth/reset-password");
+
+      if (!isAuthEndpoint && typeof window !== "undefined") {
+        Cookies.remove("token");
+        Cookies.remove("user");
+        try {
+          useAuthStore.getState().logout();
+        } catch {}
+
+        const currentPath = window.location.pathname + window.location.search;
+        if (
+          !window.location.pathname.startsWith("/auth") &&
+          !window.location.pathname.startsWith("/login") &&
+          !window.location.pathname.startsWith("/register") &&
+          !window.location.pathname.startsWith("/forgot-password")
+        ) {
+          window.location.href = `/auth?mode=login&expired=true&redirect=${encodeURIComponent(
+            currentPath
+          )}`;
         }
       }
     }

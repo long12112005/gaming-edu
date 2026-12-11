@@ -130,7 +130,9 @@ export default function GroupsPage() {
 
   useEffect(() => {
     if (!isAuthenticated && !Cookies.get("token")) {
-      router.push("/auth");
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("quản lý Không Gian Nhóm")}&redirect=${encodeURIComponent("/groups")}`
+      );
       return;
     }
     fetchGroups();
@@ -429,9 +431,6 @@ export default function GroupsPage() {
             <h1 className="font-heading font-black text-2xl sm:text-3xl text-slate-900">
               Danh Sách Không Gian Nhóm
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Quản lý lớp học, chia sẻ bộ đề riêng tư và tổ chức thi đấu nội bộ.
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5">

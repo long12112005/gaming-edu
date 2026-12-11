@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Gamepad2,
   Trophy,
@@ -10,6 +11,7 @@ import {
   Play,
 } from "lucide-react";
 import { GameAssets } from "@/components/common/GameSvgAssets";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 const NEW_SEVEN_GAMES = [
   {
@@ -101,6 +103,18 @@ export default function GameModesSection({
   onOpenCreateRoom,
   onOpenRulesModal,
 }: GameModesSectionProps) {
+  const router = useRouter();
+  const { openAuthPrompt } = useAuthModalStore();
+
+  const handleSoloPlay = (e: React.MouseEvent, targetUrl: string, gameName: string) => {
+    if (!isUserLoggedIn()) {
+      e.preventDefault();
+      openAuthPrompt(`chơi thử 1 người chế độ ${gameName}`, targetUrl);
+      return;
+    }
+    router.push(targetUrl);
+  };
+
   return (
     <section className="py-12 sm:py-16" id="kham-pha-tro-choi">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -114,9 +128,6 @@ export default function GameModesSection({
             <h2 className="font-heading font-black text-2xl sm:text-3xl lg:text-4xl text-slate-900 tracking-tight">
               Khám Phá Trò Chơi & Đấu Trường Học Tập
             </h2>
-            <p className="text-sm sm:text-base text-slate-500 mt-2 max-w-2xl leading-relaxed">
-              Các chế độ chơi được thiết kế chuẩn sư phạm và gamification 60 FPS, mang đến trải nghiệm học tập kịch tính, cuốn hút cho mọi lớp học.
-            </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -157,6 +168,7 @@ export default function GameModesSection({
               <div className="flex items-center gap-1.5">
                 <Link
                   href="/rooms/SOLO/naval"
+                  onClick={(e) => handleSoloPlay(e, "/rooms/SOLO/naval", "Hải Tặc Tri Thức")}
                   className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-heading font-bold text-xs transition-colors"
                 >
                   Chơi Thử 1 Người
@@ -291,6 +303,9 @@ export default function GameModesSection({
               <div className="pt-6 border-t border-slate-100 flex items-center justify-between gap-2 mt-6">
                 <Link
                   href={`/rooms/SOLO/multi-game?game=${g.id}`}
+                  onClick={(e) =>
+                    handleSoloPlay(e, `/rooms/SOLO/multi-game?game=${g.id}`, g.name)
+                  }
                   className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-heading font-bold text-xs transition-colors"
                 >
                   Chơi Thử 1 Người

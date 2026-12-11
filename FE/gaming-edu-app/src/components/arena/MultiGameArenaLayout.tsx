@@ -1561,9 +1561,13 @@ export default function MultiGameArenaLayout({
 
   // Render Component Bản đồ tương ứng
   const renderGameMap = () => {
-    const rawBoard =
+    const serverBoard =
       !isSoloPin && isConnected && gameState && activeGameType === initialGameType
-        ? gameState?.board || gameState?.boardState || gameState
+        ? gameState?.board || gameState?.boardState
+        : null;
+    const rawBoard =
+      serverBoard && typeof serverBoard === "object" && Object.keys(serverBoard).length > 0
+        ? serverBoard
         : soloBoard;
 
     switch (activeGameType) {

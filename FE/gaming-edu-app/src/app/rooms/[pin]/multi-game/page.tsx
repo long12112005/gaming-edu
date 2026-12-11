@@ -13,7 +13,7 @@ import MultiGameArenaLayout, {
 function MultiGameContent({ pin }: { pin: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const queryGameType = searchParams.get("game");
+  const queryGameType = searchParams.get("game") || searchParams.get("gameType");
 
   const [loading, setLoading] = useState(pin.toUpperCase() !== "SOLO");
   const [roomData, setRoomData] = useState<any>(null);

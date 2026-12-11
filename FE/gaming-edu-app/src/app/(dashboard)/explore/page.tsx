@@ -7,8 +7,10 @@ import SiteHeader from "@/components/layout/SiteHeader";
 import { api } from "@/lib/api";
 import { Quiz } from "@/types/database";
 import { formatNumber } from "@/lib/utils";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 export default function ExplorePage() {
+  const { openAuthPrompt } = useAuthModalStore();
   const [searchQuery, setSearchQuery] = useState("");
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,13 +31,14 @@ export default function ExplorePage() {
     fetchPublicQuizzes();
   }, []);
 
-  const filteredQuizzes = quizzes.filter((q) => {
+  const filteredQuizzes = quizzes.filter((q: any) => {
     if (!searchQuery.trim()) return true;
     const query = searchQuery.toLowerCase();
+    const author = q.creatorNickname || q.creator_nickname || "";
     return (
       q.title.toLowerCase().includes(query) ||
       (q.topic && q.topic.toLowerCase().includes(query)) ||
-      (q.creator_nickname && q.creator_nickname.toLowerCase().includes(query))
+      author.toLowerCase().includes(query)
     );
   });
 
@@ -64,9 +67,6 @@ export default function ExplorePage() {
                   Câu Hỏi Trắc Nghiệm
                 </span>
               </h1>
-              <p className="text-slate-500 text-base md:text-lg max-w-lg leading-relaxed font-sans">
-                Hàng ngàn bài trắc nghiệm độc đáo đang chờ bạn thử tài. Rèn luyện mỗi ngày để nâng cao kiến thức và kỹ năng!
-              </p>
             </div>
 
             {/* Thanh tìm kiếm */}
@@ -131,6 +131,12 @@ export default function ExplorePage() {
               </p>
               <Link
                 href="/quiz/create"
+                onClick={(e) => {
+                  if (!isUserLoggedIn()) {
+                    e.preventDefault();
+                    openAuthPrompt("tạo bộ đề học tập mới", "/quiz/create");
+                  }
+                }}
                 className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold text-sm rounded-xl shadow-md hover:scale-105 active:scale-95 transition-all font-heading"
               >
                 <Plus size={18} /> Tạo Bộ Đề Mới
@@ -138,21 +144,32 @@ export default function ExplorePage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {filteredQuizzes.map((quiz) => (
+              {filteredQuizzes.map((quiz: any) => {
+                const coverUrl = quiz.coverImageUrl || quiz.cover_image_url;
+                const authorName = quiz.creatorNickname || quiz.creator_nickname || "Giáo Viên GameEdu";
+                const slideCount = quiz.slideCount ?? quiz.slide_count ?? 0;
+                const playCount = quiz.playCount ?? quiz.play_count ?? 0;
+                return (
                 <div
                   key={quiz.id}
                   className="bg-white rounded-2xl p-4 border border-slate-200/90 hover:border-indigo-400 hover:-translate-y-1.5 transition-all duration-300 shadow-xs hover:shadow-md flex flex-col group"
                 >
                   {/* Thumbnail */}
                   <div className="w-full h-36 bg-gradient-to-br from-indigo-500 to-purple-700 rounded-xl mb-4 relative overflow-hidden flex items-center justify-center border border-slate-200">
-                    {quiz.cover_image_url ? (
-                      <img src={quiz.cover_image_url} alt={quiz.title} className="w-full h-full object-cover" />
+                    {coverUrl ? (
+                      <img src={coverUrl} alt={quiz.title} className="w-full h-full object-cover" />
                     ) : (
                       <Gamepad2 size={40} className="text-white/40" />
                     )}
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                       <Link
                         href={`/quiz/${quiz.id}`}
+                        onClick={(e) => {
+                          if (!isUserLoggedIn()) {
+                            e.preventDefault();
+                            openAuthPrompt("xem chi tiết và sử dụng bộ đề", `/quiz/${quiz.id}`);
+                          }
+                        }}
                         className="px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 text-amber-950 font-bold rounded-xl shadow-lg hover:scale-105 transition-transform text-sm uppercase tracking-wide font-sans flex items-center gap-1.5"
                       >
                         Xem Đề <ArrowRight size={14} />
@@ -162,11 +179,21 @@ export default function ExplorePage() {
 
                   {/* Info */}
                   <div className="flex-1 flex flex-col">
-                    <h3 className="text-lg font-bold font-heading text-slate-900 line-clamp-2 leading-snug mb-1.5 group-hover:text-indigo-600 transition-colors">
-                      {quiz.title}
-                    </h3>
+                    <Link
+                      href={`/quiz/${quiz.id}`}
+                      onClick={(e) => {
+                        if (!isUserLoggedIn()) {
+                          e.preventDefault();
+                          openAuthPrompt("xem chi tiết và sử dụng bộ đề", `/quiz/${quiz.id}`);
+                        }
+                      }}
+                    >
+                      <h3 className="text-lg font-bold font-heading text-slate-900 line-clamp-2 leading-snug mb-1.5 group-hover:text-indigo-600 transition-colors">
+                        {quiz.title}
+                      </h3>
+                    </Link>
                     <p className="text-xs font-sans text-slate-500 mb-3">
-                      Tác giả: {quiz.creator_nickname || "Người dùng"}
+                      Tác giả: {authorName}
                     </p>
 
                     {/* Topic tag */}
@@ -181,15 +208,16 @@ export default function ExplorePage() {
                     {/* Stats */}
                     <div className="flex items-center justify-between pt-3 border-t border-teal-400/20 text-teal-700/80 font-sans font-semibold text-xs mt-auto">
                       <div className="flex items-center gap-1.5">
-                        <BookOpen size={14} className="text-teal-600" /> {quiz.slide_count ?? 0} câu
+                        <BookOpen size={14} className="text-teal-600" /> {slideCount} câu
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Users size={14} className="text-teal-600" /> {formatNumber(quiz.play_count ?? 0)} lượt
+                        <Users size={14} className="text-teal-600" /> {formatNumber(playCount)} lượt
                       </div>
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

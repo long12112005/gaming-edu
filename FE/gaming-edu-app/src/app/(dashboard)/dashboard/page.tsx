@@ -176,7 +176,9 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!isAuthenticated && !Cookies.get("token")) {
-      router.push("/login");
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("truy cập Bảng điều khiển cá nhân")}&redirect=${encodeURIComponent("/dashboard")}`
+      );
       return;
     }
 
@@ -285,9 +287,6 @@ export default function DashboardPage() {
               </span>{" "}
               👋
             </h1>
-            <p className="text-sm md:text-base text-slate-500 mt-1 font-semibold">
-              Bảng điều khiển học tập thông minh & quản lý phòng chơi thời gian thực.
-            </p>
           </div>
           <Link
             href="/quiz/create"
@@ -301,13 +300,10 @@ export default function DashboardPage() {
         <div className="bg-white border border-slate-200/90 rounded-[28px] p-6 shadow-xs mb-8 space-y-4">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex items-center gap-2">
                 <Zap size={20} className="text-amber-500" />
                 <h2 className="text-lg font-bold font-heading text-slate-900">Hạn Mức Sử Dụng Hôm Nay</h2>
               </div>
-              <p className="text-xs text-slate-500 font-semibold">
-                Dữ liệu lấy từ tài khoản người dùng theo thời gian thực (GET /api/users/profile).
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">

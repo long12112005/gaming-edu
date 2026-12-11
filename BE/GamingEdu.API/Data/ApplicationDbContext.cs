@@ -1,4 +1,4 @@
-﻿
+
 
 using GamingEdu.API.Models;
 using Microsoft.EntityFrameworkCore;
@@ -161,6 +161,8 @@ public class ApplicationDbContext : DbContext
             e.Property(so => so.IsCorrect).HasDefaultValue(false);
             e.Property(so => so.OrderIndex).HasDefaultValue(0);
 
+            e.HasQueryFilter(so => !so.Slide.IsDeleted);
+
             e.HasOne(so => so.Slide)
                 .WithMany(s => s.Options)
                 .HasForeignKey(so => so.SlideId)
@@ -215,7 +217,8 @@ public class ApplicationDbContext : DbContext
             e.HasOne(r => r.Quiz)
                 .WithMany(q => q.Rooms)
                 .HasForeignKey(r => r.QuizId)
-                .OnDelete(DeleteBehavior.NoAction);
+                .OnDelete(DeleteBehavior.NoAction)
+                .IsRequired(false);
         });
 
         // ── room_players ───────────────────────────────────────────────
@@ -271,7 +274,8 @@ public class ApplicationDbContext : DbContext
             e.HasOne(pr => pr.Slide)
                 .WithMany(s => s.PlayerResponses)
                 .HasForeignKey(pr => pr.SlideId)
-                .OnDelete(DeleteBehavior.NoAction);
+                .OnDelete(DeleteBehavior.NoAction)
+                .IsRequired(false);
         });
 
         // ── questions_qa ───────────────────────────────────────────────

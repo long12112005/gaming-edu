@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -28,6 +28,7 @@ import {
 import { api } from "@/lib/api";
 import SiteHeader from "@/components/layout/SiteHeader";
 import CreateRoomModal from "@/components/modals/CreateRoomModal";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 // ─── Component Nút Bấm Tiên Môn ───────────────────────────
 function ActionButton({
@@ -44,10 +45,10 @@ function ActionButton({
   }`;
   
   const variants: any = {
-    primary: "bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-amber-400 text-teal-950 shadow-[0_0_20px_rgba(251,191,36,0.35)]",
-    secondary: "bg-gradient-to-r from-cyan-400 to-teal-400 hover:from-cyan-300 hover:to-teal-300 text-teal-950 shadow-[0_0_20px_rgba(56,189,248,0.3)]",
-    outline: "bg-white/10 hover:bg-white/15 text-cyan-100 border border-cyan-300/30",
-    disabled: "bg-white/5 border border-white/10 text-white/30 cursor-not-allowed shadow-none",
+    primary: "bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-amber-400 text-teal-950 shadow-[0_0_20px_rgba(251,191,36,0.35)] cursor-pointer",
+    secondary: "bg-gradient-to-r from-cyan-400 to-teal-400 hover:from-cyan-300 hover:to-teal-300 text-teal-950 shadow-[0_0_20px_rgba(56,189,248,0.3)] cursor-pointer",
+    outline: "bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-300 cursor-pointer",
+    disabled: "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed shadow-none",
   };
 
   return (
@@ -82,10 +83,10 @@ function SlidePreviewCard({ slide, index }: { slide: any; index: number }) {
 
   const optionLetters = ["A", "B", "C", "D"];
   const optionBg = [
-    "bg-red-500/20 border-red-400/40 text-red-100",
-    "bg-blue-500/20 border-blue-400/40 text-blue-100",
-    "bg-amber-500/20 border-amber-400/40 text-amber-100",
-    "bg-emerald-500/20 border-emerald-400/40 text-emerald-100",
+    "bg-rose-50 border-rose-200 text-rose-900",
+    "bg-blue-50 border-blue-200 text-blue-900",
+    "bg-amber-50 border-amber-200 text-amber-900",
+    "bg-emerald-50 border-emerald-200 text-emerald-900",
   ];
 
   return (
@@ -206,6 +207,7 @@ export default function QuizDetailPage() {
   const [cloning, setCloning] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const { openAuthPrompt } = useAuthModalStore();
   const isLoggedIn = !!Cookies.get("token");
 
   useEffect(() => {
@@ -234,8 +236,8 @@ export default function QuizDetailPage() {
 
   // 3.4 Nhân bản bộ đề vào thư viện cá nhân
   const handleCloneQuiz = async () => {
-    if (!isLoggedIn) {
-      router.push("/login");
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("nhân bản bộ đề vào thư viện", `/quiz/${quizId}`);
       return;
     }
     try {
@@ -372,14 +374,22 @@ export default function QuizDetailPage() {
                 icon={Play}
                 label="MỞ PHÒNG THI ĐẤU"
                 disabled={publishedSlides.length === 0}
-                onClick={() => isLoggedIn ? setShowModeModal(true) : router.push("/login")}
+                onClick={() =>
+                  isUserLoggedIn()
+                    ? setShowModeModal(true)
+                    : openAuthPrompt("mở phòng thi đấu", `/quiz/${quizId}`)
+                }
               />
               <ActionButton
                 variant="secondary"
                 fullWidth
                 icon={Users}
                 label="THAM GIA PHÒNG CHƠI"
-                onClick={() => router.push("/play")}
+                onClick={() =>
+                  isUserLoggedIn()
+                    ? router.push("/play")
+                    : openAuthPrompt("tham gia phòng chơi", "/play")
+                }
               />
               {isLoggedIn && (
                 <>

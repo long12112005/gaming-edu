@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { 
   Mail, 
   Lock, 
@@ -26,13 +26,44 @@ import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import SiteHeader from "@/components/layout/SiteHeader";
 
-export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login" | "register" } = {}) {
+function AuthPageContent({ defaultTab = "login" }: { defaultTab?: "login" | "register" } = {}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login } = useAuthStore();
-  const [activeTab, setActiveTab] = useState<"login" | "register">(defaultTab);
+
+  const modeParam = searchParams.get("mode");
+  const reasonParam = searchParams.get("reason");
+  const expiredParam = searchParams.get("expired");
+  const redirectParam = searchParams.get("redirect");
+
+  const safeRedirect =
+    redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//") && !redirectParam.startsWith("/auth")
+      ? redirectParam
+      : "/";
+
+  const [activeTab, setActiveTab] = useState<"login" | "register">(
+    modeParam === "register" ? "register" : modeParam === "login" ? "login" : defaultTab
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [globalError, setGlobalError] = useState("");
+  const [infoNotice, setInfoNotice] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (modeParam === "register" || modeParam === "login") {
+      setActiveTab(modeParam);
+    }
+  }, [modeParam]);
+
+  useEffect(() => {
+    if (reasonParam) {
+      setInfoNotice(`Vui lòng đăng nhập tài khoản để ${reasonParam}.`);
+    } else if (expiredParam === "true") {
+      setInfoNotice("Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập để tiếp tục.");
+    } else {
+      setInfoNotice("");
+    }
+  }, [reasonParam, expiredParam]);
 
   // Forms
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
@@ -95,7 +126,7 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
     try {
       const { data } = await api.post("/auth/login", loginForm);
       login(data.data.user, data.data.token);
-      router.push("/");
+      router.push(safeRedirect);
     } catch (error: any) {
       const msg = error.response?.data?.message || "";
       if (
@@ -192,7 +223,7 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
       });
       login(data.data.user, data.data.token);
       setShowOtpModal(false);
-      router.push("/");
+      router.push(safeRedirect);
     } catch (error: any) {
       const msg = error.response?.data?.message || "Mã xác thực OTP không chính xác hoặc đã hết hạn.";
       setModalError(msg);
@@ -223,7 +254,7 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
                   <Gamepad2 size={20} className="stroke-[2.5]" />
                 </div>
                 <span className="font-heading font-black text-xl text-white tracking-tight">
-                  Clarity <span className="text-amber-400">Edu</span>
+                  Gaming <span className="text-amber-400">Edu</span>
                 </span>
               </Link>
 
@@ -380,6 +411,14 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
               </button>
             </div>
 
+            {/* Info / Auth Requirement Banner */}
+            {infoNotice && !globalError && (
+              <div className="mb-5 p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in">
+                <ShieldCheck size={16} className="shrink-0 text-indigo-600" />
+                <span>{infoNotice}</span>
+              </div>
+            )}
+
             {/* Error Banner */}
             {globalError && (
               <div className="mb-5 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in">
@@ -432,11 +471,7 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
                   </div>
                   <div className="text-right mt-1.5">
                     <Link
-                      href="#forgot"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        alert("Vui lòng liên hệ Admin để khôi phục mật khẩu.");
-                      }}
+                      href="/forgot-password"
                       className="text-xs font-semibold text-[#4C49E8] hover:underline"
                     >
                       Quên mật khẩu?
@@ -540,8 +575,10 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => alert("Đăng nhập bằng Google đang được cập nhật!")}
-                className="py-3 px-4 rounded-2xl border border-slate-200/90 hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-xs font-bold text-slate-700 shadow-xs"
+                onClick={() =>
+                  setInfoNotice("Đăng nhập nhanh bằng Google đang được cập nhật. Vui lòng sử dụng Email và Mật khẩu.")
+                }
+                className="py-3 px-4 rounded-2xl border border-slate-200/90 hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-xs font-bold text-slate-700 shadow-xs cursor-pointer"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path
@@ -566,8 +603,10 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
 
               <button
                 type="button"
-                onClick={() => alert("Đăng nhập bằng Facebook đang được cập nhật!")}
-                className="py-3 px-4 rounded-2xl border border-slate-200/90 hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-xs font-bold text-slate-700 shadow-xs"
+                onClick={() =>
+                  setInfoNotice("Đăng nhập nhanh bằng Facebook đang được cập nhật. Vui lòng sử dụng Email và Mật khẩu.")
+                }
+                className="py-3 px-4 rounded-2xl border border-slate-200/90 hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-xs font-bold text-slate-700 shadow-xs cursor-pointer"
               >
                 <svg className="w-4 h-4 fill-[#1877F2]" viewBox="0 0 24 24">
                   <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
@@ -724,5 +763,13 @@ export default function AuthPage({ defaultTab = "login" }: { defaultTab?: "login
         </div>
       )}
     </div>
+  );
+}
+
+export default function AuthPage(props: { defaultTab?: "login" | "register" } = {}) {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F4F6FB]" />}>
+      <AuthPageContent {...props} />
+    </Suspense>
   );
 }

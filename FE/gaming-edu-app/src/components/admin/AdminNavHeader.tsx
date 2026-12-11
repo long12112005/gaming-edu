@@ -15,14 +15,13 @@ import {
 
 interface AdminNavHeaderProps {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   badge?: string;
   actionButton?: React.ReactNode;
 }
 
 export default function AdminNavHeader({
   title,
-  subtitle,
   badge = "Khu Vực Quản Trị Hệ Thống",
   actionButton,
 }: AdminNavHeaderProps) {
@@ -67,9 +66,6 @@ export default function AdminNavHeader({
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#0F172A] font-heading tracking-tight">
             {title}
           </h1>
-          <p className="text-slate-500 text-xs sm:text-sm md:text-base mt-1.5 max-w-2xl leading-relaxed">
-            {subtitle}
-          </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0 flex-wrap">

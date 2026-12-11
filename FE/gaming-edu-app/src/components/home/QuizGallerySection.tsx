@@ -8,14 +8,12 @@ import { formatNumber } from "@/lib/utils";
 import {
   Play,
   Users,
-  ChevronRight,
   Star,
-  BookOpen,
-  Sparkles,
   ArrowRight,
   TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 interface QuizGallerySectionProps {
   onSelectQuiz?: (quizId: string) => void;
@@ -71,8 +69,8 @@ const DEFAULT_QUIZZES: Partial<Quiz>[] = [
 
 export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionProps) {
   const router = useRouter();
+  const { openAuthPrompt } = useAuthModalStore();
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activeTopic, setActiveTopic] = useState<string>("ALL");
 
   useEffect(() => {
@@ -87,12 +85,8 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
           setQuizzes(res.data);
         }
       })
-      .catch(() => {
-        // Fallback
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+      .catch(() => {})
+      .finally(() => {});
     return () => {
       isMounted = false;
     };
@@ -108,6 +102,19 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
 
   const topics = ["ALL", "TOÁN HỌC", "NGOẠI NGỮ", "KHOA HỌC", "LỊCH SỬ"];
 
+  const handleCardDetailClick = (quiz: any) => {
+    const id = String(quiz.id || "");
+    if (id.startsWith("demo-")) {
+      if (onSelectQuiz) onSelectQuiz(id);
+      return;
+    }
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("xem chi tiết và sử dụng bộ đề", `/quiz/${id}`);
+      return;
+    }
+    router.push(`/quiz/${id}`);
+  };
+
   return (
     <section className="py-12 sm:py-16 border-t border-slate-200/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -121,13 +128,10 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
             <h2 className="font-heading font-black text-2xl sm:text-3xl text-slate-900 tracking-tight">
               Kho Bộ Đề Trắc Nghiệm Nổi Bật
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-xl">
-              Hàng ngàn bộ đề được thiết kế chuẩn sư phạm, sẵn sàng đưa vào đấu trường Hải Tặc Tri Thức hoặc phòng chơi trực tiếp.
-            </p>
           </div>
 
           <Link
-            href="/explore"
+            href="/library"
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-heading font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
           >
             <span>Xem tất cả thư viện</span>
@@ -158,29 +162,35 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
 
         {/* Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {displayQuizzes.map((quiz, idx) => {
+          {displayQuizzes.map((quiz: any, idx) => {
             const topicInfo = TOPIC_COLORS[quiz.topic?.toUpperCase() || ""] || {
               bg: "bg-indigo-50",
               text: "text-indigo-700",
               border: "border-indigo-200",
             };
             const slideCount =
-              quiz.slide_count ?? (quiz as any).total_slides ?? 10;
-            const playCount = quiz.play_count ?? 150 + idx * 45;
+              quiz.slideCount ?? quiz.slide_count ?? quiz.total_slides ?? 0;
+            const playCount = quiz.playCount ?? quiz.play_count ?? 0;
+            const coverUrl =
+              quiz.coverImageUrl ||
+              quiz.cover_image_url ||
+              "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&h=380&fit=crop";
+            const creatorName =
+              quiz.creatorNickname || quiz.creator_nickname || "Giáo Viên GameEdu";
 
             return (
               <div
                 key={quiz.id || idx}
                 className="bg-white rounded-2xl border-2 border-slate-200/90 hover:border-indigo-300 overflow-hidden shadow-2xs hover:shadow-md transition-all duration-300 flex flex-col justify-between group"
               >
-                <div>
+                <div
+                  onClick={() => handleCardDetailClick(quiz)}
+                  className="cursor-pointer"
+                >
                   {/* Thumbnail */}
                   <div className="relative h-40 w-full overflow-hidden bg-slate-100">
                     <img
-                      src={
-                        quiz.cover_image_url ||
-                        "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=600&h=380&fit=crop"
-                      }
+                      src={coverUrl}
                       alt={quiz.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       loading="lazy"
@@ -223,7 +233,7 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
                 {/* Footer action */}
                 <div className="p-4 pt-0 sm:p-5 sm:pt-0 flex items-center justify-between gap-2 border-t border-slate-100 mt-2">
                   <span className="text-[11px] font-semibold text-slate-400 truncate max-w-[110px]">
-                    {quiz.creator_nickname || "Giáo Viên GameEdu"}
+                    {creatorName}
                   </span>
 
                   <button
@@ -231,6 +241,8 @@ export default function QuizGallerySection({ onSelectQuiz }: QuizGallerySectionP
                     onClick={() => {
                       if (onSelectQuiz) {
                         onSelectQuiz(quiz.id);
+                      } else if (!isUserLoggedIn()) {
+                        openAuthPrompt("mở phòng chơi từ bộ đề này", `/quiz/${quiz.id}`);
                       } else {
                         router.push(`/quiz/${quiz.id}`);
                       }

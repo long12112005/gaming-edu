@@ -113,7 +113,9 @@ function MyQuizzesContent() {
 
   useEffect(() => {
     if (!isAuthenticated && !Cookies.get("token")) {
-      router.push("/login");
+      router.replace(
+        `/auth?mode=login&reason=${encodeURIComponent("quản lý kho bộ đề của bạn")}&redirect=${encodeURIComponent("/quizzes")}`
+      );
       return;
     }
     fetchMyQuizzes();
@@ -220,9 +222,6 @@ function MyQuizzesContent() {
             <h1 className="text-3xl md:text-4xl font-extrabold text-[#0F172A] font-heading tracking-tight">
               Kho Bộ Đề Của Bạn
             </h1>
-            <p className="text-slate-500 text-sm md:text-base mt-1 max-w-xl">
-              Quản lý toàn bộ câu hỏi và bộ đề trắc nghiệm, điền khuyết, ghép nối. Sẵn sàng mở phòng thi đấu mọi lúc.
-            </p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">

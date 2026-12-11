@@ -1,18 +1,14 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import {
   Users,
   Sparkles,
-  Play,
   ArrowRight,
-  ShieldCheck,
-  PlusCircle,
-  Gamepad2,
   Anchor,
   Loader2,
+  AlertCircle,
 } from "lucide-react";
 import SiteHeader from "@/components/layout/SiteHeader";
 import Footer from "@/components/layout/Footer";
@@ -20,7 +16,7 @@ import CreateRoomModal from "@/components/modals/CreateRoomModal";
 import NavalRulesModal from "@/components/modals/NavalRulesModal";
 import GameModesSection from "@/components/home/GameModesSection";
 import QuizGallerySection from "@/components/home/QuizGallerySection";
-import { useAuthStore } from "@/store/useAuthStore";
+import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
 
 function HomeContent() {
   const router = useRouter();
@@ -28,8 +24,11 @@ function HomeContent() {
   const openCreateRoomParam = searchParams.get("openCreateRoom");
   const selectedQuizParam = searchParams.get("selectedQuiz");
 
-  const { user } = useAuthStore();
+  const { openAuthPrompt } = useAuthModalStore();
+  const pinInputRef = useRef<HTMLInputElement>(null);
+
   const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
   const [isJoining, setIsJoining] = useState(false);
   const [isCreateRoomOpen, setIsCreateRoomOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
@@ -39,15 +38,37 @@ function HomeContent() {
 
   useEffect(() => {
     if (openCreateRoomParam === "true") {
+      if (typeof window !== "undefined") {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+      if (!isUserLoggedIn()) {
+        const redirectTarget = selectedQuizParam
+          ? `/?openCreateRoom=true&selectedQuiz=${encodeURIComponent(selectedQuizParam)}`
+          : "/?openCreateRoom=true";
+        openAuthPrompt("tạo phòng chơi", redirectTarget);
+        return;
+      }
       if (selectedQuizParam) {
         setSelectedQuizForRoom(selectedQuizParam);
       }
       setIsCreateRoomOpen(true);
-      if (typeof window !== "undefined") {
-        window.history.replaceState({}, "", window.location.pathname);
-      }
     }
-  }, [openCreateRoomParam, selectedQuizParam]);
+  }, [openCreateRoomParam, selectedQuizParam, openAuthPrompt]);
+
+  useEffect(() => {
+    const onCustomOpenRoom = () => {
+      if (!isUserLoggedIn()) {
+        openAuthPrompt("tạo phòng chơi", "/?openCreateRoom=true");
+        return;
+      }
+      setCreateRoomMode("HOST_PACED");
+      setCreateRoomTheme("CLASSIC");
+      setSelectedQuizForRoom(undefined);
+      setIsCreateRoomOpen(true);
+    };
+    window.addEventListener("gamingedu:open-create-room", onCustomOpenRoom);
+    return () => window.removeEventListener("gamingedu:open-create-room", onCustomOpenRoom);
+  }, [openAuthPrompt]);
 
   const formatPin = (value: string) => {
     const digits = value.replace(/\D/g, "").slice(0, 6);
@@ -57,8 +78,23 @@ function HomeContent() {
 
   const handleJoinByPin = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    setPinError("");
     const cleanPin = pin.replace(/\D/g, "");
-    if (cleanPin.length < 4) return;
+
+    if (!isUserLoggedIn()) {
+      openAuthPrompt(
+        "tham gia phòng chơi",
+        cleanPin.length >= 4 ? `/play/${cleanPin}` : "/play"
+      );
+      return;
+    }
+
+    if (cleanPin.length < 4) {
+      setPinError("Vui lòng nhập mã PIN phòng (4–6 chữ số) trước khi bấm Vào Chơi.");
+      pinInputRef.current?.focus();
+      return;
+    }
+
     setIsJoining(true);
     router.push(`/play/${cleanPin}`);
   };
@@ -67,17 +103,50 @@ function HomeContent() {
     mode: "HOST_PACED" | "ASYNC_TOURNAMENT" = "HOST_PACED",
     theme: string = "CLASSIC"
   ) => {
+    if (!isUserLoggedIn()) {
+      const label =
+        mode === "ASYNC_TOURNAMENT"
+          ? "mở phòng giải đấu 24/7"
+          : theme && theme !== "CLASSIC"
+          ? "mở phòng đấu trường trò chơi"
+          : "tạo phòng chơi";
+      openAuthPrompt(label, "/?openCreateRoom=true");
+      return;
+    }
     setCreateRoomMode(mode);
     setCreateRoomTheme(theme);
     setSelectedQuizForRoom(undefined);
     setIsCreateRoomOpen(true);
   };
 
+  const handleCreateAiQuizClick = () => {
+    if (!isUserLoggedIn()) {
+      openAuthPrompt("tạo bộ đề bằng AI", "/quiz/create");
+      return;
+    }
+    router.push("/quiz/create");
+  };
+
   const handleSelectQuizToHost = (quizId: string) => {
-    setSelectedQuizForRoom(quizId);
+    if (!isUserLoggedIn()) {
+      const redirectUrl = quizId.startsWith("demo-")
+        ? "/?openCreateRoom=true"
+        : `/?openCreateRoom=true&selectedQuiz=${encodeURIComponent(quizId)}`;
+      openAuthPrompt("mở phòng chơi từ bộ đề này", redirectUrl);
+      return;
+    }
+    setSelectedQuizForRoom(quizId.startsWith("demo-") ? undefined : quizId);
     setCreateRoomMode("HOST_PACED");
     setCreateRoomTheme("CLASSIC");
     setIsCreateRoomOpen(true);
+  };
+
+  const handleScrollToGames = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const section = document.getElementById("kham-pha-tro-choi");
+    if (section) {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   };
 
   return (
@@ -108,7 +177,8 @@ function HomeContent() {
             <div className="mt-6 flex flex-wrap items-center justify-center lg:justify-start gap-3">
               <a
                 href="#kham-pha-tro-choi"
-                className="inline-flex items-center gap-2 text-xs sm:text-sm font-heading font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-4 py-2 rounded-xl hover:bg-cyan-100 transition-colors shadow-2xs"
+                onClick={handleScrollToGames}
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-heading font-bold text-cyan-700 bg-cyan-50 border border-cyan-200 px-4 py-2 rounded-xl hover:bg-cyan-100 transition-colors shadow-2xs cursor-pointer"
               >
                 <Anchor size={15} className="text-cyan-600 animate-pulse" />
                 <span>Khám Phá Hải Tặc Tri Thức</span>
@@ -121,12 +191,9 @@ function HomeContent() {
           <div className="lg:col-span-6 flex flex-col gap-4 max-w-xl mx-auto w-full">
             {/* THẺ VIỀN VÀNG: SẴN SÀNG CHƠI? */}
             <div className="bg-white border-[2.5px] border-[#F59E0B] rounded-[28px] sm:rounded-[32px] p-6 sm:p-8 shadow-xl shadow-amber-500/10 text-center relative overflow-hidden">
-              <h2 className="font-heading font-black text-2xl sm:text-3xl text-slate-900 mb-1.5">
+              <h2 className="font-heading font-black text-2xl sm:text-3xl text-slate-900 mb-5">
                 Sẵn sàng chơi?
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 mb-6 font-medium">
-                Nhập mã phòng PIN để tham gia ngay trên điện thoại hoặc máy tính bảng.
-              </p>
 
               <form onSubmit={handleJoinByPin} className="space-y-4">
                 <div>
@@ -137,22 +204,33 @@ function HomeContent() {
                     NHẬP MÃ PHÒNG PIN
                   </label>
                   <input
+                    ref={pinInputRef}
                     id="pin-input-home"
                     type="text"
                     inputMode="numeric"
                     autoComplete="off"
                     value={pin}
-                    onChange={(e) => setPin(formatPin(e.target.value))}
+                    onChange={(e) => {
+                      setPin(formatPin(e.target.value));
+                      if (pinError) setPinError("");
+                    }}
                     placeholder="000 - 000"
                     maxLength={9}
                     className="w-full text-center py-3.5 sm:py-4 bg-[#F8FAFC] border-2 border-indigo-100/90 rounded-2xl font-heading font-black text-3xl sm:text-4xl tracking-widest text-[#6366F1] placeholder:text-slate-300 outline-none focus:bg-white focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-100 transition-all shadow-inner"
                   />
                 </div>
 
+                {pinError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center justify-center gap-1.5 animate-in fade-in">
+                    <AlertCircle size={14} className="shrink-0 text-rose-500" />
+                    <span>{pinError}</span>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  disabled={pin.replace(/\D/g, "").length < 4 || isJoining}
-                  className="w-full py-4 rounded-2xl bg-[#F59E0B] hover:bg-[#D97706] active:translate-y-0.5 text-slate-950 font-heading font-black text-base shadow-md shadow-amber-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:shadow-none cursor-pointer"
+                  disabled={isJoining}
+                  className="w-full py-4 rounded-2xl bg-[#F59E0B] hover:bg-[#D97706] active:translate-y-0.5 text-slate-950 font-heading font-black text-base shadow-md shadow-amber-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
                 >
                   <span>{isJoining ? "Đang Kết Nối..." : "Vào Chơi"}</span>
                 </button>
@@ -176,9 +254,10 @@ function HomeContent() {
               </button>
 
               {/* Thẻ 2: Tạo Đề Bằng AI */}
-              <Link
-                href="/quiz/create"
-                className="bg-white border-2 border-slate-100 hover:border-pink-200 rounded-2xl p-4 sm:p-5 flex items-center justify-center gap-3 shadow-xs hover:shadow-md transition-all group text-left"
+              <button
+                type="button"
+                onClick={handleCreateAiQuizClick}
+                className="bg-white border-2 border-slate-100 hover:border-pink-200 rounded-2xl p-4 sm:p-5 flex items-center justify-center gap-3 shadow-xs hover:shadow-md transition-all group text-left cursor-pointer"
               >
                 <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                   <Sparkles size={20} />
@@ -186,13 +265,13 @@ function HomeContent() {
                 <span className="font-heading font-black text-xs sm:text-sm text-slate-800 group-hover:text-pink-600 transition-colors">
                   Tạo Đề Bằng AI
                 </span>
-              </Link>
+              </button>
             </div>
           </div>
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════
-            KHÁM PHÁ TRÒ CHƠI & CÁC CHẾ ĐỘ ĐẤU TRƯỜNG (HẢI TẶC TRI THỨC)
+            KHÁM PHÁ TRÒ CHƠI & CÁC CHẾ ĐỘ ĐẤU TRƯỜNG
         ══════════════════════════════════════════════════════════════════ */}
         <GameModesSection
           onOpenCreateRoom={handleOpenCreateRoom}
@@ -218,7 +297,10 @@ function HomeContent() {
       <NavalRulesModal
         isOpen={isRulesModalOpen}
         onClose={() => setIsRulesModalOpen(false)}
-        onPlayNow={() => handleOpenCreateRoom("HOST_PACED", "NAVAL_WAR")}
+        onPlayNow={() => {
+          setIsRulesModalOpen(false);
+          handleOpenCreateRoom("HOST_PACED", "NAVAL_WAR");
+        }}
       />
 
       <Footer />
