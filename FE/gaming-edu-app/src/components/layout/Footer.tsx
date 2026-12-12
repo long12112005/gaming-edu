@@ -114,13 +114,13 @@ export default function Footer() {
                   </button>
                 </li>
                 <li>
-                  <a
+                  <Link
                     href="/#kham-pha-tro-choi"
                     onClick={handleGameModesFooter}
                     className="text-slate-400 hover:text-amber-400 transition-colors cursor-pointer"
                   >
                     Chế Độ Chơi
-                  </a>
+                  </Link>
                 </li>
                 <li>
                   <Link href="/library" className="text-slate-400 hover:text-amber-400 transition-colors">

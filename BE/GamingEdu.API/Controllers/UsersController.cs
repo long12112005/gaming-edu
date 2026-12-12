@@ -133,6 +133,7 @@ public class UsersController : ControllerBase
 
 [ApiController]
 [Route("api/admin/users")]
+[Authorize(Policy = "RequireAdmin")]
 public class AdminUsersController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
@@ -151,7 +152,6 @@ public class AdminUsersController : ControllerBase
 
     // Lấy danh sách toàn bộ người dùng (phân trang, tìm kiếm, lọc theo trạng thái, kèm Quota & thống kê)
     [HttpGet]
-    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<PaginatedResponse<AdminUserItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsers(
         [FromQuery] int page = 1,

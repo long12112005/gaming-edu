@@ -128,6 +128,43 @@ public class RoomsController : ControllerBase
         return Ok(new ApiResponse<RoomDto>(true, null, dto));
     }
 
+    // POST /api/rooms/join
+    /// <summary>Join an existing room by PIN code and return the room + RoomPlayer record.</summary>
+    [HttpPost("join")]
+    [AllowAnonymous]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public async Task<IActionResult> JoinRoom([FromBody] JoinRoomRequest request)
+    {
+        var userId = GetCurrentUserId() ?? request.UserId;
+        try
+        {
+            var (room, player) = await _roomService.JoinRoomAsync(userId, request);
+            return Ok(new ApiResponse<object>(true, "Tham gia phòng thành công.", new
+            {
+                roomId = room.Id,
+                pinCode = room.PinCode,
+                player = new
+                {
+                    id = player.Id,
+                    nickname = player.Nickname,
+                    avatarUrl = player.AvatarUrl,
+                    totalScore = player.TotalScore,
+                    teamSide = player.TeamSide
+                }
+            }));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ApiResponse<string>(false, ex.Message, null));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new ApiResponse<string>(false, ex.Message, null));
+        }
+    }
+
     // GET /api/rooms/{id}/arena-progress
     /// <summary>Get 60 FPS arena players progress for a room.</summary>
     [HttpGet("{id:guid}/arena-progress")]

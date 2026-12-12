@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
 import Cookies from "js-cookie";
-
-const HUB_URL = process.env.NEXT_PUBLIC_HUB_URL || "http://localhost:5000/hubs/game";
+import { getHubUrl } from "@/lib/api";
 
 export interface PlayerInfo {
   playerId: string;
@@ -302,7 +301,7 @@ export function useGameHub() {
 
     const token = Cookies.get("token");
     const newConnection = new signalR.HubConnectionBuilder()
-      .withUrl(HUB_URL, {
+      .withUrl(getHubUrl("/hubs/game", process.env.NEXT_PUBLIC_HUB_URL), {
         accessTokenFactory: () => token || "",
       })
       .withAutomaticReconnect()

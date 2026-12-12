@@ -1,8 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
 import Cookies from "js-cookie";
-
-const NOTIF_HUB_URL = process.env.NEXT_PUBLIC_NOTIF_HUB_URL || "http://localhost:5000/hubs/notifications";
+import { getHubUrl } from "@/lib/api";
 
 export interface AppNotification {
   id: string;
@@ -30,7 +29,7 @@ export function useNotificationHub() {
     let startPromise: Promise<void> | null = null;
 
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl(NOTIF_HUB_URL, {
+      .withUrl(getHubUrl("/hubs/notifications", process.env.NEXT_PUBLIC_NOTIF_HUB_URL), {
         accessTokenFactory: () => token,
         transport: signalR.HttpTransportType.WebSockets,
       })

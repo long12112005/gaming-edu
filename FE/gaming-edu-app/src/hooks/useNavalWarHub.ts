@@ -4,8 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
 import Cookies from "js-cookie";
 import { navalSounds } from "@/lib/navalSoundEffects";
-
-const NAVAL_HUB_URL = process.env.NEXT_PUBLIC_NAVAL_HUB_URL || "http://localhost:5000/hubs/naval-war";
+import { getHubUrl } from "@/lib/api";
 
 export interface ShipCell {
   r: number;
@@ -310,7 +309,7 @@ export function useNavalWarHub(pinCode?: string) {
 
     const token = Cookies.get("token");
     const conn = new signalR.HubConnectionBuilder()
-      .withUrl(NAVAL_HUB_URL, {
+      .withUrl(getHubUrl("/hubs/naval-war", process.env.NEXT_PUBLIC_NAVAL_HUB_URL), {
         accessTokenFactory: () => token || "",
         transport: signalR.HttpTransportType.WebSockets | signalR.HttpTransportType.LongPolling,
       })

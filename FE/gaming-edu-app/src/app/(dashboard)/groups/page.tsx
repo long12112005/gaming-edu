@@ -167,12 +167,17 @@ export default function GroupsPage() {
 
   const handleJoinGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!joinCode.trim()) return;
+    const cleanCode = joinCode.replace(/\s+/g, "").toUpperCase();
+    if (!cleanCode) {
+      setErrorMsg("Vui lòng nhập mã nhóm hợp lệ.");
+      setJoinCode("");
+      return;
+    }
 
     try {
       setSubmitting(true);
       setErrorMsg("");
-      const res = await api.post("/groups/join", { groupCode: joinCode.trim() });
+      const res = await api.post("/groups/join", { groupCode: cleanCode });
       if (res.data?.success) {
         setShowJoinModal(false);
         setJoinCode("");
@@ -712,7 +717,8 @@ export default function GroupsPage() {
                 <input
                   type="text"
                   required
-                  placeholder="VD: GRP-8921"
+                  placeholder="VD: 482910"
+                  maxLength={12}
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-center font-mono font-bold outline-none focus:bg-white focus:border-indigo-600"

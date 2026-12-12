@@ -7,6 +7,24 @@ const configuredApiUrl = rawUrl.endsWith("/api")
   ? rawUrl
   : `${rawUrl.replace(/\/+$/, "")}/api`;
 
+/**
+ * Resolve SignalR Hub URL dynamically so LAN/QR clients connect to the host machine's port 5000
+ * instead of their own device's localhost.
+ */
+export function getHubUrl(hubPath: string, envUrl?: string): string {
+  const normalizedPath = hubPath.startsWith("/") ? hubPath : `/${hubPath}`;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
+        return envUrl;
+      }
+      return `${window.location.protocol}//${host}:5000${normalizedPath}`;
+    }
+  }
+  return envUrl || `${configuredApiUrl.replace(/\/api\/?$/, "")}${normalizedPath}`;
+}
+
 export const api = axios.create({
   baseURL: configuredApiUrl,
   headers: {

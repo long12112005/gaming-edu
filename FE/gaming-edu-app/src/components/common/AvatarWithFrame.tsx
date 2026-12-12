@@ -29,6 +29,12 @@ export function resolveAvatarUrl(url?: string | null): string {
     return DEFAULT_AVATAR;
   }
   if (url.startsWith("/uploads/")) {
+    if (typeof window !== "undefined") {
+      const host = window.location.hostname;
+      if (host !== "localhost" && host !== "127.0.0.1") {
+        return url;
+      }
+    }
     const backendUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/api\/?$/, "") || "http://localhost:5000";
     return `${backendUrl}${url}`;
   }

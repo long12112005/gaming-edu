@@ -3,12 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
 import Cookies from "js-cookie";
-
-const MULTI_HUB_URL =
-  process.env.NEXT_PUBLIC_MULTI_HUB_URL ||
-  (process.env.NEXT_PUBLIC_API_URL
-    ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, "")}/hubs/multi-game`
-    : "http://localhost:5000/hubs/multi-game");
+import { getHubUrl } from "@/lib/api";
 
 export interface GameActionBroadcastItem {
   playerId: string;
@@ -97,7 +92,7 @@ export function useMultiGameHub(pinCode?: string, playerId?: string) {
     const token = Cookies.get("token");
 
     const conn = new signalR.HubConnectionBuilder()
-      .withUrl(MULTI_HUB_URL, {
+      .withUrl(getHubUrl("/hubs/multi-game", process.env.NEXT_PUBLIC_MULTI_HUB_URL), {
         accessTokenFactory: () => token || "",
         skipNegotiation: false,
         transport: signalR.HttpTransportType.WebSockets | signalR.HttpTransportType.LongPolling,

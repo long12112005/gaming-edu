@@ -18,6 +18,7 @@ namespace GamingEdu.API.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/admin")]
+[Authorize(Policy = "RequireAdmin")]
 [Produces("application/json")]
 public class AdminSystemController : ControllerBase
 {

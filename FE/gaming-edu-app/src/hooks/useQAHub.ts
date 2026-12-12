@@ -1,8 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import * as signalR from "@microsoft/signalr";
 import Cookies from "js-cookie";
-
-const QA_HUB_URL = process.env.NEXT_PUBLIC_QA_HUB_URL || "http://localhost:5000/hubs/qa";
+import { getHubUrl } from "@/lib/api";
 
 export interface QAQuestion {
   id: string;
@@ -30,7 +29,7 @@ export function useQAHub(roomId: string | null) {
 
     const token = Cookies.get("token");
     const newConnection = new signalR.HubConnectionBuilder()
-      .withUrl(QA_HUB_URL, {
+      .withUrl(getHubUrl("/hubs/qa", process.env.NEXT_PUBLIC_QA_HUB_URL), {
         accessTokenFactory: () => token || "",
         transport: signalR.HttpTransportType.WebSockets,
       })

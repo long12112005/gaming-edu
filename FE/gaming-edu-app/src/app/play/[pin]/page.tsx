@@ -121,6 +121,7 @@ export default function PlayerGameRoom() {
   const [selectedQuizOptionId, setSelectedQuizOptionId] = useState<string | null>(null);
   const [showQA, setShowQA] = useState(false);
   const [qaText, setQaText] = useState("");
+  const [qaWarning, setQaWarning] = useState<string | null>(null);
   const [isSelfReady, setIsSelfReady] = useState(false);
   const [roomMode, setRoomMode] = useState<string>("HOST_PACED");
   const [roomDetails, setRoomDetails] = useState<any>(null);
@@ -1324,10 +1325,22 @@ export default function PlayerGameRoom() {
                   )}
                 </div>
 
+                {qaWarning && (
+                  <div className="mx-4 mb-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold">
+                    {qaWarning}
+                  </div>
+                )}
+
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (!qaText.trim() || !roomInfo?.playerId) return;
+                    if (!qaText.trim()) {
+                      setQaWarning("Vui lòng nhập nội dung câu hỏi!");
+                      setQaText("");
+                      return;
+                    }
+                    if (!roomInfo?.playerId) return;
+                    setQaWarning(null);
                     askQuestion(roomInfo.playerId, qaText.trim());
                     setQaText("");
                   }}
@@ -1337,7 +1350,10 @@ export default function PlayerGameRoom() {
                     type="text"
                     placeholder="Đặt câu hỏi cho Host..."
                     value={qaText}
-                    onChange={(e) => setQaText(e.target.value)}
+                    onChange={(e) => {
+                      setQaText(e.target.value);
+                      if (qaWarning) setQaWarning(null);
+                    }}
                     className="flex-1 px-4 py-2.5 bg-white border-2 border-teal-200 rounded-xl text-sm font-semibold outline-none focus:border-teal-500"
                   />
                   <button
