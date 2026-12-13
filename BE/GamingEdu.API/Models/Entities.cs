@@ -271,7 +271,7 @@ public class Room
     public string? GameSettings { get; set; } // JSON configuration: radar, shield, combo mode, etc.
     public bool IsEarlyFinished { get; set; } = false; // Ghi nhận chủ phòng kết thúc sớm
     [MaxLength(50)]
-    public string GameType { get; set; } = "NAVAL_WAR"; // NAVAL_WAR | HEX_CONQUEST | TOWER_DEFENSE | DRAGON_BOAT | RUNAWAY_TRAIN | ARTILLERY_DUEL | EDU_AMONG_US | QUIZ_BOMBERMAN
+    public string GameType { get; set; } = "CLASSIC"; // CLASSIC | NAVAL_WAR | HEX_CONQUEST | TOWER_DEFENSE | DRAGON_BOAT | RUNAWAY_TRAIN | ARTILLERY_DUEL | EDU_AMONG_US | QUIZ_BOMBERMAN
     [MaxLength(10)]
     public string? WinnerTeam { get; set; } // 'TEAM_A' | 'TEAM_B' | 'DRAW'
 

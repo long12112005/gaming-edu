@@ -248,10 +248,13 @@ export default function CreateRoomModal({
   }, [initialQuizId]);
 
   useEffect(() => {
-    if (initialTheme) {
-    if (initialTheme) { setSelectedTheme(initialTheme); setSelectedGameType(initialTheme); }
-    }
-  }, [initialTheme]);
+    if (!isOpen) return;
+    const nextTheme = initialTheme || "CLASSIC";
+    const nextMode = initialMode === "ASYNC_TOURNAMENT" ? "ASYNC_TOURNAMENT" : "HOST_PACED";
+    setSelectedMode(nextMode);
+    setSelectedTheme(nextTheme);
+    setSelectedGameType(nextTheme);
+  }, [isOpen, initialMode, initialTheme]);
 
   // Tải danh sách bộ đề: Hợp nhất cả Bộ đề của tôi và Bộ đề công khai cộng đồng
   useEffect(() => {
@@ -411,7 +414,7 @@ export default function CreateRoomModal({
         quizId: selectedQuizId,
         mode: selectedMode,
         gameModeTheme: selectedGameType === "NAVAL_WAR" ? "NAVAL_WAR" : (selectedGameType !== "CLASSIC" ? selectedGameType : selectedTheme),
-        gameType: selectedGameType !== "CLASSIC" ? selectedGameType : (selectedTheme === "NAVAL_WAR" ? "NAVAL_WAR" : null),
+        gameType: selectedGameType || "CLASSIC",
         endTime: selectedMode === "ASYNC_TOURNAMENT" ? computedEndTime : null,
         questionTimeLimit:
           selectedMode === "ASYNC_TOURNAMENT" && tournamentQuestionTimeLimit > 0

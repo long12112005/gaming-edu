@@ -84,10 +84,11 @@ public class RoomsController : ControllerBase
             }
             catch {}
         }
+        var resolvedGameType = string.IsNullOrWhiteSpace(room.GameType) ? (theme ?? "CLASSIC") : room.GameType;
         var dto = new RoomDto(
             room.Id, room.PinCode, room.Mode, room.Status,
             room.QuizId, room.Quiz?.Title ?? "", room.CreatedAt, qrCode, theme, slideCount, room.HostId,
-            room.EndTime, questionTimeLimit, room.IsEarlyFinished);
+            room.EndTime, questionTimeLimit, room.IsEarlyFinished, resolvedGameType);
 
         return Ok(new ApiResponse<RoomDto>(true, null, dto));
     }
@@ -120,10 +121,11 @@ public class RoomsController : ControllerBase
             }
             catch {}
         }
+        var resolvedGameType = string.IsNullOrWhiteSpace(room.GameType) ? (theme ?? "CLASSIC") : room.GameType;
         var dto = new RoomDto(
             room.Id, room.PinCode, room.Mode, room.Status,
             room.QuizId, room.Quiz?.Title ?? "", room.CreatedAt, qrCode, theme, slideCount, room.HostId,
-            room.EndTime, questionTimeLimit, room.IsEarlyFinished);
+            room.EndTime, questionTimeLimit, room.IsEarlyFinished, resolvedGameType);
 
         return Ok(new ApiResponse<RoomDto>(true, null, dto));
     }

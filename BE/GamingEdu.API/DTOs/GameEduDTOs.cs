@@ -233,7 +233,7 @@ public record RoomDto(
     DateTime? EndTime = null,
     int? QuestionTimeLimit = null,
     bool IsEarlyFinished = false,
-    string? GameType = "NAVAL_WAR"
+    string? GameType = "CLASSIC"
 );
 
 public record JoinRoomRequest(
