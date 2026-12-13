@@ -25,7 +25,15 @@ public class GeminiApiService : IGeminiApiService
     public async Task<string> GenerateQuizJsonAsync(string prompt, string? fileUrl, int? questionCount = null, string? questionType = null)
     {
         var apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? _config["Gemini:ApiKey"];
-        var model = _config["Gemini:Model"] ?? "gemini-flash-latest";
+        var primaryModel = _config["Gemini:Model"] ?? "gemini-2.5-flash";
+        var candidateModels = new List<string>();
+        foreach (var m in new[] { primaryModel, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest" })
+        {
+            if (!string.IsNullOrWhiteSpace(m) && !candidateModels.Contains(m, StringComparer.OrdinalIgnoreCase))
+            {
+                candidateModels.Add(m.Trim());
+            }
+        }
 
         if (string.IsNullOrEmpty(apiKey))
         {
@@ -35,7 +43,6 @@ public class GeminiApiService : IGeminiApiService
 
         try
         {
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
 
             string countInstruction;
             if (questionCount.HasValue && questionCount.Value > 0)
@@ -135,20 +142,20 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
      ❌ Cấu trúc hình thức của cuốn sách (VD: 'Sách gồm mấy chương?', 'Bài 1 tên là gì?', 'Phần mở đầu viết gì?').
      ❌ Các câu lệnh hoạt động lớp học trong SGK không có giá trị độc lập (VD: 'Em hãy thảo luận với bạn bên cạnh...', 'Quan sát Hình 1.2 trang 15 và cho biết...', 'Đóng vai nhân vật A và B trong đoạn hội thoại trên...'). Mọi câu hỏi sinh ra PHẢI ĐẦY ĐỦ NGỮ CẢNH TỰ THÂN, học sinh đọc câu hỏi trên màn hình là trả lời được ngay mà không cần mở sách xem hình 1.2 hay đoạn văn ẩn!
 
-3. 📋 TẦNG 3 - ĐỊNH DẠNG ĐẦU RA CHUẨN XÁC:
+3. 📋 TẦNG 3 - ĐÚNG NGÔN NGỮ TÀI LIỆU & ĐỊNH DẠNG ĐẦU RA CHUẨN XÁC:
+   - BÁM SÁT 100% NGÔN NGỮ & NỘI DUNG TÀI LIỆU ĐÍNH KÈM: Nếu tài liệu/môn học là Tiếng Trung (Chữ Hán, Pinyin, HSK), Tiếng Hàn, Tiếng Nhật... thì 100% câu hỏi sinh ra PHẢI kiểm tra đúng từ vựng/chữ Hán/Pinyin/ngữ pháp có trong tài liệu đó (TUYỆT ĐỐI KHÔNG sinh câu hỏi Tiếng Anh hay chủ đề ngoài tài liệu).
    - Trả về JSON THUẦN TÚY (mảng các đối tượng).
    - TUYỆT ĐỐI KHÔNG DÙNG MARKDOWN BLOCK (```json hoặc ```).
    - KHÔNG KÈM THEO BẤT KỲ LỜI DẪN HAY VĂN BẢN NÀO NGOÀI JSON.";
 
-            // Hỗ trợ Multimodal OCR cho PDF Scan (khi PDF là ảnh chụp không có lớp text số và dung lượng <= 18MB)
+            // Đính kèm trực tiếp file PDF (<= 12MB) qua Gemini Multimodal để đọc chính xác bảng nhiều cột, chữ Hán/Pinyin, công thức và PDF Scan
             var userParts = new List<object> { new { text = prompt } };
             if (!string.IsNullOrWhiteSpace(fileUrl) &&
                 File.Exists(fileUrl) &&
-                fileUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) &&
-                !prompt.Contains("--- NỘI DUNG TÀI LIỆU CẦN PHÂN TÍCH ---"))
+                fileUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             {
                 var fileInfo = new FileInfo(fileUrl);
-                if (fileInfo.Length <= 18L * 1024 * 1024)
+                if (fileInfo.Length <= 12L * 1024 * 1024)
                 {
                     var pdfBytes = await File.ReadAllBytesAsync(fileUrl);
                     userParts.Add(new
@@ -159,7 +166,7 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
                             data = Convert.ToBase64String(pdfBytes)
                         }
                     });
-                    _logger.LogInformation("Đã kích hoạt Gemini Multimodal Vision OCR cho file PDF Scan: {FilePath}", fileUrl);
+                    _logger.LogInformation("Đã đính kèm PDF gốc vào Gemini Multimodal ({SizeKB} KB): {FilePath}", fileInfo.Length / 1024, fileUrl);
                 }
             }
 
@@ -183,29 +190,57 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
             };
 
             var jsonOptions = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
-            var jsonContent = new StringContent(JsonSerializer.Serialize(requestBody, jsonOptions), Encoding.UTF8, "application/json");
+            var serializedPayload = JsonSerializer.Serialize(requestBody, jsonOptions);
 
-            var response = await _httpClient.PostAsync(url, jsonContent);
-            var responseString = await response.Content.ReadAsStringAsync();
-
-            if (!response.IsSuccessStatusCode)
+            foreach (var currentModel in candidateModels)
             {
-                _logger.LogWarning("Gemini API Error: {StatusCode} - {Response}. Tự động chuyển tiếp sang Smart Fallback Generator.", response.StatusCode, responseString);
-                return GenerateSmartFallbackQuiz(prompt, questionCount, questionType);
-            }
-
-            using var jsonDoc = JsonDocument.Parse(responseString);
-            var root = jsonDoc.RootElement;
-
-            if (root.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0)
-            {
-                var content = candidates[0].GetProperty("content");
-                if (content.TryGetProperty("parts", out var parts) && parts.GetArrayLength() > 0)
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{currentModel}:generateContent?key={apiKey}";
+                try
                 {
-                    var text = parts[0].GetProperty("text").GetString();
-                    return CleanJson(text ?? "[]");
+                    using var jsonContent = new StringContent(serializedPayload, Encoding.UTF8, "application/json");
+                    var response = await _httpClient.PostAsync(url, jsonContent);
+                    var responseString = await response.Content.ReadAsStringAsync();
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        int code = (int)response.StatusCode;
+                        _logger.LogWarning("Gemini model {Model} trả về HTTP {StatusCode}: {Response}", currentModel, code, responseString);
+                        // Nếu quá tải tạm thời (503, 429, 500, 502, 504) hoặc model không khả dụng (404), tự động chuyển sang model dự phòng tiếp theo
+                        if (code == 429 || code == 404 || code >= 500)
+                        {
+                            await Task.Delay(1000);
+                            continue;
+                        }
+                        break;
+                    }
+
+                    using var jsonDoc = JsonDocument.Parse(responseString);
+                    var root = jsonDoc.RootElement;
+
+                    if (root.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0)
+                    {
+                        var content = candidates[0].GetProperty("content");
+                        if (content.TryGetProperty("parts", out var parts) && parts.GetArrayLength() > 0)
+                        {
+                            var text = parts[0].GetProperty("text").GetString();
+                            var cleaned = CleanJson(text ?? "[]");
+                            if (cleaned != "[]" && cleaned.Length > 10)
+                            {
+                                _logger.LogInformation("Sinh bộ câu hỏi AI thành công bằng model {Model}.", currentModel);
+                                return cleaned;
+                            }
+                        }
+                    }
+                }
+                catch (Exception modelEx)
+                {
+                    _logger.LogWarning(modelEx, "Model {Model} gặp lỗi kết nối, đang thử model dự phòng tiếp theo...", currentModel);
+                    await Task.Delay(1000);
                 }
             }
+
+            _logger.LogWarning("Tất cả Gemini models đều quá tải hoặc thất bại. Chuyển sang Smart Fallback Generator.");
+            return GenerateSmartFallbackQuiz(prompt, questionCount, questionType);
         }
         catch (Exception ex)
         {
@@ -237,7 +272,31 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
                 foreach (var page in pdf.GetPages())
                 {
                     sb.AppendLine($"\n--- [TRANG {page.Number}] ---");
-                    sb.AppendLine(page.Text);
+                    var words = page.GetWords().ToList();
+                    if (words.Count > 0)
+                    {
+                        // Gom các từ theo từng dòng tọa độ Y (giữ nguyên cấu trúc bảng từ vựng nhiều cột như Chữ Hán - Pinyin - Hán Việt - Nghĩa)
+                        var sortedByY = words.OrderByDescending(w => w.BoundingBox.Bottom).ToList();
+                        var rows = new List<List<UglyToad.PdfPig.Content.Word>>();
+                        foreach (var w in sortedByY)
+                        {
+                            var matchingRow = rows.LastOrDefault(r => Math.Abs(r[0].BoundingBox.Bottom - w.BoundingBox.Bottom) <= 4.0);
+                            if (matchingRow != null)
+                                matchingRow.Add(w);
+                            else
+                                rows.Add(new List<UglyToad.PdfPig.Content.Word> { w });
+                        }
+                        foreach (var row in rows)
+                        {
+                            var lineText = string.Join("  ", row.OrderBy(w => w.BoundingBox.Left).Select(w => w.Text));
+                            if (!string.IsNullOrWhiteSpace(lineText))
+                                sb.AppendLine(lineText);
+                        }
+                    }
+                    else
+                    {
+                        sb.AppendLine(page.Text);
+                    }
                     if (sb.Length > maxRawChars) break;
                 }
                 return sb.ToString();
@@ -621,17 +680,33 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
                 .Where(l => l.Length >= 4 && !l.StartsWith("--- [TRANG"))
                 .ToList();
 
-            // 1A. Nhận diện cặp Từ vựng - Nghĩa hoặc Khái niệm - Định nghĩa trong SGK/Giáo trình (dạng "Từ : Nghĩa", "Từ - Nghĩa", "Từ = Nghĩa")
+            // 1A. Nhận diện cặp Từ vựng - Nghĩa hoặc Bảng từ vựng Hán tự / Đa ngôn ngữ (dạng "1  爱  ài  ÁI  yêu; thích" hoặc "Từ : Nghĩa")
             var extractedPairs = new List<(string Term, string Definition)>();
             foreach (var line in docLines)
             {
-                var match = System.Text.RegularExpressions.Regex.Match(line, @"^([^\:\-\=\t]{2,45})\s*[\:\-\=\t]\s*(.{3,140})$");
+                // Hỗ trợ bảng từ vựng chữ Hán / HSK (VD: "1  爱  ài  ÁI  yêu; thích")
+                var cjkTableMatch = System.Text.RegularExpressions.Regex.Match(
+                    line,
+                    @"^(?:\d+\s+)?([\u4e00-\u9fff]{1,8})\s+([a-zA-Zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü\s]{1,25}?)\s+(?:[A-ZÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ\s]{1,30}\s+)?([a-zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ].{1,100})$");
+                if (cjkTableMatch.Success)
+                {
+                    var hanzi = cjkTableMatch.Groups[1].Value.Trim();
+                    var pinyin = cjkTableMatch.Groups[2].Value.Trim();
+                    var meaning = cjkTableMatch.Groups[3].Value.Trim();
+                    if (hanzi.Length >= 1 && meaning.Length >= 2)
+                    {
+                        extractedPairs.Add(($"{hanzi} ({pinyin})", meaning));
+                        continue;
+                    }
+                }
+
+                var match = System.Text.RegularExpressions.Regex.Match(line, @"^([^\:\-\=\t]{1,45})\s*[\:\-\=\t]\s*(.{2,140})$");
                 if (match.Success)
                 {
                     var term = match.Groups[1].Value.Trim(' ', '•', '-', '*', '.', '\t', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', ')');
                     var def = match.Groups[2].Value.Trim();
                     var lowerTerm = term.ToLowerInvariant();
-                    if (term.Length >= 2 && def.Length >= 3 &&
+                    if (term.Length >= 1 && def.Length >= 2 &&
                         !lowerTerm.StartsWith("trang") && !lowerTerm.StartsWith("bài") && !lowerTerm.StartsWith("chương") &&
                         !lowerTerm.StartsWith("câu") && !lowerTerm.Contains("mục lục") && !lowerTerm.Contains("nhà xuất bản"))
                     {
@@ -736,8 +811,52 @@ QUY TRÌNH LỌC KIẾN THỨC SÁCH GIÁO KHOA & TÀI LIỆU 3 TẦNG (BẮT BU
             }
         }
 
-        // ── CHỦ ĐỀ: TIẾNG HÀN / TIẾNG NHẬT / TIẾNG TRUNG / ĐA NGÔN NGỮ ──
-        if (candidateQuestions.Count == 0 && (lower.Contains("tiếng hàn") || lower.Contains("hàn quốc") || lower.Contains("korean") || lower.Contains("한국어")))
+        // ── CHỦ ĐỀ: TIẾNG TRUNG (CHINESE / HSK / HÁN TỰ) ──
+        if (candidateQuestions.Count == 0 && (lower.Contains("tiếng trung") || lower.Contains("hán tự") || lower.Contains("hán ngữ") || lower.Contains("中文") || lower.Contains("hsk") || lower.Contains("chinese")))
+        {
+            var chineseVocab = new (string Word, string Meaning, string Example, string W1, string W2, string W3)[]
+            {
+                ("你好 (nǐ hǎo)", "Xin chào", "[...]！很高兴认识你。(Xin chào! Rất vui được làm quen với bạn)", "Tạm biệt (再见)", "Cảm ơn (谢谢)", "Xin lỗi (对不起)"),
+                ("谢谢 (xiè xie)", "Cảm ơn", "[...]你的帮助！(Cảm ơn sự giúp đỡ của bạn!)", "Xin lỗi (对不起)", "Không có gì (不客气)", "Tạm biệt (再见)"),
+                ("老师 (lǎo shī)", "Giáo viên; thầy cô", "她是我们的汉语[...]。 (Cô ấy là giáo viên tiếng Trung của chúng tôi)", "Học sinh (学生)", "Bác sĩ (医生)", "Bạn bè (朋友)"),
+                ("学校 (xué xiào)", "Trường học", "我每天去[...]学习。(Tôi đến trường học mỗi ngày)", "Bệnh viện (医院)", "Cửa hàng (商店)", "Nhà hàng (饭店)"),
+                ("喜欢 (xǐ huan)", "Thích", "我很[...]学汉语。(Tôi rất thích học tiếng Trung)", "Biết (知道)", "Nhìn thấy (看见)", "Nghỉ ngơi (休息)"),
+                ("朋友 (péng you)", "Bạn bè", "他是我的好[...]。 (Anh ấy là bạn tốt của tôi)", "Người nhà (家人)", "Bạn học (同学)", "Giáo viên (老师)"),
+                ("明天 (míng tiān)", "Ngày mai", "[...]我们去北京。(Ngày mai chúng tôi đi Bắc Kinh)", "Hôm nay (今天)", "Hôm qua (昨天)", "Năm nay (今年)"),
+                ("医院 (yī yuàn)", "Bệnh viện", "他在[...]工作。(Anh ấy làm việc ở bệnh viện)", "Trường học (学校)", "Hiệu sách (书店)", "Siêu thị (超市)")
+            };
+            for (int i = 0; i < chineseVocab.Length; i++)
+            {
+                var cv = chineseVocab[i];
+                candidateQuestions.Add(new
+                {
+                    type = "QUIZ",
+                    questionText = $"Trong tiếng Trung (HSK), từ vựng '{cv.Word}' có nghĩa tiếng Việt chính xác là gì?",
+                    timeLimit = 30,
+                    points = 1000,
+                    options = new object[]
+                    {
+                        new { content = cv.Meaning, isCorrect = true, orderIndex = 0 },
+                        new { content = cv.W1, isCorrect = false, orderIndex = 1 },
+                        new { content = cv.W2, isCorrect = false, orderIndex = 2 },
+                        new { content = cv.W3, isCorrect = false, orderIndex = 3 }
+                    }
+                });
+                candidateQuestions.Add(new
+                {
+                    type = "FILL_IN_BLANK",
+                    questionText = $"Điền từ tiếng Trung thích hợp vào chỗ trống: {cv.Example}",
+                    timeLimit = 30,
+                    points = 1000,
+                    options = new object[]
+                    {
+                        new { content = cv.Word.Split(' ')[0], isCorrect = true, orderIndex = 0, blankKeywords = $"{cv.Word.Split(' ')[0]}, {cv.Meaning}" }
+                    }
+                });
+            }
+        }
+        // ── CHỦ ĐỀ: TIẾNG HÀN (KOREAN) ──
+        else if (candidateQuestions.Count == 0 && (lower.Contains("tiếng hàn") || lower.Contains("hàn quốc") || lower.Contains("korean") || lower.Contains("한국어")))
         {
             var koreanVocab = new (string Word, string Meaning, string Example, string W1, string W2, string W3)[]
             {
