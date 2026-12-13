@@ -31,6 +31,7 @@ public class AdminSystemController : ControllerBase
 
     private static readonly string[] AllGameModes =
     [
+        "CLASSIC",
         "NAVAL_WAR",
         "HEX_CONQUEST",
         "TOWER_DEFENSE",
@@ -94,7 +95,7 @@ public class AdminSystemController : ControllerBase
         // Rooms & Players stats
         var roomStats = await _db.Rooms
             .AsNoTracking()
-            .GroupBy(r => new { r.Status, GameType = r.GameType ?? "NAVAL_WAR" })
+            .GroupBy(r => new { r.Status, GameType = r.GameType ?? "CLASSIC" })
             .Select(g => new
             {
                 g.Key.Status,
@@ -426,7 +427,7 @@ public class AdminSystemController : ControllerBase
                 hostNickname = r.Host != null ? r.Host.Nickname : "Unknown",
                 hostEmail = r.Host != null ? r.Host.Email : "",
                 mode = r.Mode,
-                gameType = r.GameType ?? "NAVAL_WAR",
+                gameType = r.GameType ?? "CLASSIC",
                 status = r.Status,
                 isEarlyFinished = r.IsEarlyFinished,
                 playersCount = r.Players.Count,

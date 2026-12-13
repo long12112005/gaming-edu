@@ -150,7 +150,11 @@ export default function PlayerGameRoom() {
         if (res.data?.success && res.data.data) {
           const rData = res.data.data;
           setRoomDetails(rData);
-          const roomTheme = rData.gameType || rData.theme || rData.gameModeTheme; if (["HEX_CONQUEST", "TOWER_DEFENSE", "DRAGON_BOAT", "RUNAWAY_TRAIN", "ARTILLERY_DUEL", "EDU_AMONG_US", "QUIZ_BOMBERMAN"].includes(roomTheme)) { router.replace(`/rooms/${pinCode}/multi-game`); return; }
+          const roomTheme = String(rData.gameType || rData.theme || rData.gameModeTheme || "CLASSIC").toUpperCase();
+          if (["HEX_CONQUEST", "TOWER_DEFENSE", "DRAGON_BOAT", "RUNAWAY_TRAIN", "ARTILLERY_DUEL", "EDU_AMONG_US", "QUIZ_BOMBERMAN"].includes(roomTheme)) {
+            router.replace(`/rooms/${pinCode}/multi-game?game=${encodeURIComponent(roomTheme)}`);
+            return;
+          }
           if (roomTheme === "NAVAL_WAR") {
             router.replace(`/rooms/${pinCode}/naval`);
             return;

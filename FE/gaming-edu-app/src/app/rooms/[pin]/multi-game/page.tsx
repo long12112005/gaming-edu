@@ -10,6 +10,16 @@ import MultiGameArenaLayout, {
   DEFAULT_SOLO_SLIDES,
 } from "@/components/arena/MultiGameArenaLayout";
 
+const VALID_MULTI_GAMES = [
+  "HEX_CONQUEST",
+  "TOWER_DEFENSE",
+  "DRAGON_BOAT",
+  "RUNAWAY_TRAIN",
+  "ARTILLERY_DUEL",
+  "EDU_AMONG_US",
+  "QUIZ_BOMBERMAN",
+];
+
 function MultiGameContent({ pin }: { pin: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -79,6 +89,20 @@ function MultiGameContent({ pin }: { pin: string }) {
         const room = roomRes.data?.data || roomRes.data;
 
         if (room && isMounted) {
+          const serverType = String(room.gameType || room.theme || room.gameModeTheme || "").toUpperCase();
+          if (serverType === "NAVAL_WAR") {
+            router.replace(`/rooms/${pin}/naval`);
+            return;
+          }
+          if (serverType === "CLASSIC") {
+            const roomHostIdCheck = room.hostId || room.host_id;
+            if (roomHostIdCheck && currentUserId && roomHostIdCheck.toLowerCase() === currentUserId.toLowerCase()) {
+              router.replace(`/host/${room.id}?pin=${pin}`);
+            } else {
+              router.replace(`/play/${pin}`);
+            }
+            return;
+          }
           setRoomData(room);
           const roomHostId = room.hostId || room.host_id;
           if (
@@ -165,8 +189,19 @@ function MultiGameContent({ pin }: { pin: string }) {
     );
   }
 
+  const normalizedQuery = (queryGameType || "").toUpperCase();
+  const normalizedRoomType = String(
+    roomData?.gameType || roomData?.theme || roomData?.gameModeTheme || ""
+  ).toUpperCase();
+
   const effectiveGameType =
-    queryGameType || roomData?.gameType || roomData?.gameModeTheme || "HEX_CONQUEST";
+    pin.toUpperCase() === "SOLO"
+      ? (VALID_MULTI_GAMES.includes(normalizedQuery) ? normalizedQuery : "HEX_CONQUEST")
+      : (VALID_MULTI_GAMES.includes(normalizedRoomType)
+          ? normalizedRoomType
+          : VALID_MULTI_GAMES.includes(normalizedQuery)
+          ? normalizedQuery
+          : "HEX_CONQUEST");
 
   return (
     <MultiGameArenaLayout

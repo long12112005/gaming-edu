@@ -119,6 +119,12 @@ const GAME_MODE_META: Record<
   string,
   { label: string; emoji: string; badgeBg: string; barColor: string }
 > = {
+  CLASSIC: {
+    label: "Phòng Thường & Giải Đấu (Classic)",
+    emoji: "🎮",
+    badgeBg: "bg-violet-50 text-violet-700 border-violet-200",
+    barColor: "bg-violet-500",
+  },
   NAVAL_WAR: {
     label: "Đại Hải Chiến (Naval War)",
     emoji: "🚢",

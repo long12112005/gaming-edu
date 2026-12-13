@@ -43,6 +43,11 @@ interface AdminRoomItem {
 }
 
 const GAME_TYPE_LABELS: Record<string, { label: string; emoji: string; badge: string }> = {
+  CLASSIC: {
+    label: "Phòng Thường / Giải Đấu",
+    emoji: "🎮",
+    badge: "bg-violet-50 text-violet-700 border-violet-200",
+  },
   NAVAL_WAR: {
     label: "Đại Hải Chiến",
     emoji: "🚢",
@@ -150,7 +155,7 @@ export default function AdminRoomsPage() {
       const matchStatus = statusFilter === "ALL" || r.status === statusFilter;
       const matchGameType =
         gameTypeFilter === "ALL" ||
-        (r.gameType || "NAVAL_WAR").toUpperCase() === gameTypeFilter.toUpperCase();
+        (r.gameType || "CLASSIC").toUpperCase() === gameTypeFilter.toUpperCase();
       const matchMode =
         modeFilter === "ALL" || r.mode.toUpperCase() === modeFilter.toUpperCase();
 
@@ -365,7 +370,7 @@ export default function AdminRoomsPage() {
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {filteredRooms.map((room) => {
                     const gameMeta = GAME_TYPE_LABELS[room.gameType] || {
-                      label: room.gameType || "Đại Hải Chiến",
+                      label: room.gameType || "Phòng Thường",
                       emoji: "🎮",
                       badge: "bg-slate-100 text-slate-700 border-slate-200",
                     };

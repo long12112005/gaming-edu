@@ -76,7 +76,7 @@ function HomeContent() {
     return digits.slice(0, 3) + " - " + digits.slice(3);
   };
 
-  const handleJoinByPin = (e?: React.FormEvent) => {
+  const handleJoinByPin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setPinError("");
     const cleanPin = pin.replace(/\D/g, "");
@@ -96,7 +96,31 @@ function HomeContent() {
     }
 
     setIsJoining(true);
-    router.push(`/play/${cleanPin}`);
+    try {
+      const { api } = await import("@/lib/api");
+      const res = await api.get(`/rooms/pin/${cleanPin}`);
+      const room = res.data?.data;
+      const roomTheme = String(room?.gameType || room?.theme || room?.gameModeTheme || "CLASSIC").toUpperCase();
+      const multiGames = [
+        "HEX_CONQUEST",
+        "TOWER_DEFENSE",
+        "DRAGON_BOAT",
+        "RUNAWAY_TRAIN",
+        "ARTILLERY_DUEL",
+        "EDU_AMONG_US",
+        "QUIZ_BOMBERMAN",
+      ];
+      if (roomTheme === "NAVAL_WAR") {
+        router.push(`/rooms/${cleanPin}/naval`);
+      } else if (multiGames.includes(roomTheme)) {
+        router.push(`/rooms/${cleanPin}/multi-game?game=${encodeURIComponent(roomTheme)}`);
+      } else {
+        router.push(`/play/${cleanPin}`);
+      }
+    } catch (err: any) {
+      setIsJoining(false);
+      setPinError(err.response?.data?.message || "Không tìm thấy phòng chơi với mã PIN này.");
+    }
   };
 
   const handleOpenCreateRoom = (

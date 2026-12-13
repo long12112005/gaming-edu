@@ -426,10 +426,11 @@ export default function CreateRoomModal({
         const room = res.data.data;
         const pin = room.pinCode || room.pin;
         onClose();
-        if (selectedGameType === "NAVAL_WAR") {
+        const resolvedType = (room.gameType || selectedGameType || "CLASSIC").toUpperCase();
+        if (resolvedType === "NAVAL_WAR") {
           router.push(`/rooms/${pin}/naval`);
-        } else if (selectedGameType && selectedGameType !== "CLASSIC") {
-          router.push(`/rooms/${pin}/multi-game`);
+        } else if (resolvedType !== "CLASSIC") {
+          router.push(`/rooms/${pin}/multi-game?game=${encodeURIComponent(resolvedType)}`);
         } else {
           router.push(`/host/${room.id}?pin=${pin}`);
         }

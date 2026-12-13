@@ -465,12 +465,12 @@ export default function MultiGameArenaLayout({
   const [localMatchEnded, setLocalMatchEnded] = useState<any>(null);
 
   useEffect(() => {
-    if (initialGameType && initialGameType !== activeGameType) {
+    if (initialGameType) {
       setActiveGameType(initialGameType);
       setSoloBoard(createInitialSoloBoard(initialGameType, nickname));
       setLocalActionPoints(initialGameType === "TOWER_DEFENSE" ? 200 : 5);
     }
-  }, [initialGameType, activeGameType, nickname]);
+  }, [initialGameType, nickname]);
 
   const gameMeta = GAME_MODE_META[activeGameType] || GAME_MODE_META.HEX_CONQUEST;
 
