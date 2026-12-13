@@ -19,6 +19,10 @@ export function getHubUrl(hubPath: string, envUrl?: string): string {
       if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
         return envUrl;
       }
+      // Behind Nginx reverse proxy on standard HTTP/HTTPS ports (80/443), route SignalR via same-origin
+      if (!window.location.port || window.location.port === "80" || window.location.port === "443") {
+        return `${window.location.origin}${normalizedPath}`;
+      }
       return `${window.location.protocol}//${host}:5000${normalizedPath}`;
     }
   }

@@ -157,8 +157,8 @@ public class RoomService : IRoomService
 
     public string GenerateQrCodeBase64(string pin)
     {
-        // Example URL: https://game.edu/join?pin={pin}
-        string url = $"https://game.edu/join?pin={pin}";
+        var baseUrl = (Environment.GetEnvironmentVariable("FRONTEND_BASE_URL") ?? "https://gaming-edu.ddns.net").TrimEnd('/');
+        string url = $"{baseUrl}/play/{pin}";
         using var qrGenerator = new QRCodeGenerator();
         using var qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
         using var qrCode = new PngByteQRCode(qrCodeData);

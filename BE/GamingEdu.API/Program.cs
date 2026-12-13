@@ -331,6 +331,15 @@ if (args.Contains("--self-test"))
 }
 
 // ─── MIDDLEWARE PIPELINE ──────────────────────────────────────────────────
+var forwardedHeadersOptions = new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                     | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto
+};
+forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -339,9 +348,11 @@ if (app.Environment.IsDevelopment())
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "Gaming Edu API v1");
         c.RoutePrefix = string.Empty; // Swagger at root URL
     });
+}
 
-    // Auto-apply migrations in development (with safe fallback)
-    using var scope = app.Services.CreateScope();
+// Auto-apply migrations on startup (with safe fallback)
+using (var scope = app.Services.CreateScope())
+{
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     try
     {
