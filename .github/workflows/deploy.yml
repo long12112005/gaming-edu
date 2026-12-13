@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 2
 
@@ -42,13 +42,13 @@ jobs:
           echo "Changed files:"
           echo "$CHANGED"
 
-          if echo "$CHANGED" | grep -qE '^(BE/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^BE/'; then
             echo "be=true" >> "$GITHUB_OUTPUT"
           else
             echo "be=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if echo "$CHANGED" | grep -qE '^(FE/|\.github/workflows/deploy\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^FE/'; then
             echo "fe=true" >> "$GITHUB_OUTPUT"
           else
             echo "fe=false" >> "$GITHUB_OUTPUT"
