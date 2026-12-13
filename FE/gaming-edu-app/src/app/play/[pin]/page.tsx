@@ -238,15 +238,6 @@ export default function PlayerGameRoom() {
   const handleAdvanceSlide = () => {
     if (isPacedMode) {
       handlePacedNext();
-    } else {
-      const targetRoomId = roomDetails?.id || (roomInfo as any)?.roomId;
-      if (targetRoomId) {
-        if (isLastSlide) {
-          hubEndGame(targetRoomId);
-        } else {
-          hubNextSlide(targetRoomId);
-        }
-      }
     }
   };
 
@@ -393,16 +384,16 @@ export default function PlayerGameRoom() {
     handleAdvanceSlideRef.current = handleAdvanceSlide;
   }, [handleAdvanceSlide]);
 
-  // Tự động chuyển sang câu hỏi tiếp theo khi hết thời gian trả lời (không tính điểm câu hết giờ)
+  // Tự động chuyển sang câu hỏi tiếp theo khi hết thời gian trả lời (chỉ áp dụng cho chế độ tự luyện / Giải đấu cá nhân)
   useEffect(() => {
-    if (!isPlaying || !isSlideTimeUp || isPacedFinished) return;
+    if (!isPacedMode || !isPlaying || !isSlideTimeUp || isPacedFinished) return;
 
     const timer = setTimeout(() => {
       handleAdvanceSlideRef.current();
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [isPlaying, isSlideTimeUp, isPacedFinished, currentSlideKey]);
+  }, [isPacedMode, isPlaying, isSlideTimeUp, isPacedFinished, currentSlideKey]);
 
   // Tự động kết nối hoặc khôi phục phiên (Rejoin)
   useEffect(() => {
@@ -959,20 +950,25 @@ export default function PlayerGameRoom() {
               </p>
             </div>
 
-            {/* Nút Sẵn Sàng (Ready Toggle) & Nút Bắt đầu chơi ngay nếu solo */}
+            {/* Nút Sẵn Sàng (Ready Toggle) - Chỉ Chủ phòng mới có quyền bắt đầu trận đấu */}
             <div className="w-full max-w-md space-y-3">
               {!isSelfReady ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSelfReady(true);
-                    toggleReady(true);
-                  }}
-                  className="w-full py-5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-xl rounded-[24px] border-4 border-emerald-700 shadow-[0_8px_0_0_#065f46] active:translate-y-2 active:shadow-none transition-all flex items-center justify-center gap-3 cursor-pointer"
-                >
-                  <Zap size={26} className="fill-current text-amber-300" />
-                  <span>TÔI ĐÃ SẴN SÀNG! ⚡</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSelfReady(true);
+                      toggleReady(true);
+                    }}
+                    className="w-full py-5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-xl rounded-[24px] border-4 border-emerald-700 shadow-[0_8px_0_0_#065f46] active:translate-y-2 active:shadow-none transition-all flex items-center justify-center gap-3 cursor-pointer"
+                  >
+                    <Zap size={26} className="fill-current text-amber-300" />
+                    <span>TÔI ĐÃ SẴN SÀNG! ⚡</span>
+                  </button>
+                  <p className="text-xs font-bold text-center text-teal-800/80 bg-white/80 py-2 px-4 rounded-xl border border-teal-200/70">
+                    ⏳ Đang chờ Chủ phòng bắt đầu trận đấu...
+                  </p>
+                </>
               ) : (
                 <div className="bg-white/90 border-4 border-emerald-400 rounded-[24px] p-5 shadow-sm text-center space-y-3">
                   <div className="flex items-center justify-center gap-2 text-emerald-800 font-black text-lg">
@@ -980,7 +976,7 @@ export default function PlayerGameRoom() {
                     <span>BẠN ĐÃ SẴN SÀNG!</span>
                   </div>
                   <p className="text-xs font-semibold text-gray-500">
-                    Đang chờ Host bắt đầu cuộc thi...
+                    ⏳ Đang chờ Chủ phòng bắt đầu cuộc thi...
                   </p>
                   <button
                     type="button"
@@ -993,27 +989,6 @@ export default function PlayerGameRoom() {
                     Nhấn vào đây nếu muốn hủy sẵn sàng
                   </button>
                 </div>
-              )}
-
-              {/* Nút Chơi 1 Mình / Bắt Đầu Trận Đấu nếu là Host hoặc phòng chỉ có 1 người */}
-              {(isSoloPlay || isHostUser) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const targetId = roomDetails?.id || (roomInfo as any)?.roomId;
-                    if (targetId) {
-                      try {
-                        await hubStartGame(targetId);
-                      } catch (e) {
-                        console.error("Lỗi khởi động phòng solo:", e);
-                      }
-                    }
-                  }}
-                  className="w-full py-4 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-400 text-white font-black text-base rounded-[20px] border-4 border-amber-700 shadow-[0_6px_0_0_#b45309] active:translate-y-2 active:shadow-none transition-all flex items-center justify-center gap-2.5 cursor-pointer animate-pulse"
-                >
-                  <Play size={22} className="fill-current text-yellow-200" />
-                  <span>🚀 BẮT ĐẦU CHƠI NGAY (CHƠI 1 MÌNH)</span>
-                </button>
               )}
             </div>
 
@@ -1162,7 +1137,7 @@ export default function PlayerGameRoom() {
                 });
               }}
               isPacedMode={isPacedMode}
-              onPacedNext={isPacedMode || isSoloPlay || isSlideTimeUp ? handleAdvanceSlide : undefined}
+              onPacedNext={isPacedMode ? handleAdvanceSlide : undefined}
               isLastQuestion={isLastSlide}
               pinCode={pinCode}
               playerNickname={roomInfo?.playerNickname || "Bạn"}

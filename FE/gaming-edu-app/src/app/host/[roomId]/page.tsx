@@ -259,6 +259,7 @@ export default function HostLobbyPage() {
     hostJoinRoom,
     startGame: hubStartGame,
     nextSlide: hubNextSlide,
+    jumpToSlide: hubJumpToSlide,
     endGame: hubEndGame,
     lockRoom: hubLockRoom,
     kickPlayer: hubKickPlayer,
@@ -287,6 +288,9 @@ export default function HostLobbyPage() {
   const [quizTitle, setQuizTitle] = useState<string>("");
   const [roomMode, setRoomMode] = useState<string>("HOST_PACED");
   const [slideCount, setSlideCount] = useState<number | null>(null);
+  const [quizSlides, setQuizSlides] = useState<any[]>([]);
+  const [hostAnsweredSlideId, setHostAnsweredSlideId] = useState<string | null>(null);
+  const [hostDashboardSelectedOptId, setHostDashboardSelectedOptId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Auto-advance states for Phòng Thường
@@ -376,11 +380,16 @@ export default function HostLobbyPage() {
             setTempTimeLimit(room.questionTimeLimit);
           }
 
-          // Kiểm tra chi tiết số slide nếu phòng trả về 0 hoặc chưa có
-          if (room.quizId && (room.slideCount === 0 || room.slideCount === undefined)) {
+          // Tải danh sách câu hỏi đầy đủ của bộ đề để Chủ phòng chọn câu hỏi & kiểm tra đáp án trực tiếp
+          if (room.quizId) {
             api.get(`/quizzes/${room.quizId}`).then((qRes) => {
-              if (qRes.data?.data?.slides) {
-                setSlideCount(qRes.data.data.slides.length);
+              const loadedSlides = qRes.data?.data?.slides;
+              if (Array.isArray(loadedSlides)) {
+                const ordered = [...loadedSlides].sort(
+                  (a: any, b: any) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+                );
+                setQuizSlides(ordered);
+                setSlideCount(ordered.length);
               }
             }).catch(() => {});
           }
@@ -399,6 +408,18 @@ export default function HostLobbyPage() {
               if (r.quizTitle) setQuizTitle(r.quizTitle);
               if (r.mode) setRoomMode(r.mode);
               if (typeof r.slideCount === "number") setSlideCount(r.slideCount);
+              if (r.quizId) {
+                api.get(`/quizzes/${r.quizId}`).then((qRes) => {
+                  const loadedSlides = qRes.data?.data?.slides;
+                  if (Array.isArray(loadedSlides)) {
+                    const ordered = [...loadedSlides].sort(
+                      (a: any, b: any) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+                    );
+                    setQuizSlides(ordered);
+                    setSlideCount(ordered.length);
+                  }
+                }).catch(() => {});
+              }
             }
           }).catch(console.error);
         }
@@ -454,6 +475,11 @@ export default function HostLobbyPage() {
     }
   }, [gameState, roomId]);
 
+  useEffect(() => {
+    setHostAnsweredSlideId(null);
+    setHostDashboardSelectedOptId(null);
+  }, [currentSlide?.slideId, currentSlide?.index]);
+
   // ── Tự Động Chuyển Câu Hỏi (Phòng Thường: Xong câu hoặc hết giờ sẽ tự động chuyển câu khác) ──
   const isHostSlideFinished = useMemo(() => {
     if (gameState !== "PLAYING" || !currentSlide || roomMode === "ASYNC_TOURNAMENT") {
@@ -464,9 +490,12 @@ export default function HostLobbyPage() {
       hasPlayers &&
       effectiveArenaPlayers.length > 0 &&
       effectiveArenaPlayers.every((p) => p.isAnswered);
+    const soloHostAnswered =
+      !hasPlayers &&
+      Boolean(currentSlide.slideId && hostAnsweredSlideId === currentSlide.slideId);
     const isTimeUp = slideTimeLeft !== null && slideTimeLeft <= 0;
-    return isTimeUp || allAnswered;
-  }, [gameState, currentSlide, roomMode, players.length, effectiveArenaPlayers, slideTimeLeft]);
+    return isTimeUp || allAnswered || soloHostAnswered;
+  }, [gameState, currentSlide, roomMode, players.length, effectiveArenaPlayers, slideTimeLeft, hostAnsweredSlideId]);
 
   useEffect(() => {
     // Chỉ áp dụng khi đang chơi và có câu hỏi hiện tại (cho Phòng Thường / HOST_PACED)
@@ -554,6 +583,10 @@ export default function HostLobbyPage() {
 
   const nextSlide = () => {
     hubNextSlide(roomId);
+  };
+
+  const jumpToSlide = (targetIdx: number) => {
+    hubJumpToSlide(roomId, targetIdx);
   };
 
   const endGame = async () => {
@@ -697,6 +730,14 @@ export default function HostLobbyPage() {
           answeredCount={effectiveArenaPlayers.filter((p) => p.isAnswered).length}
           totalPlayersCount={players.length}
           autoAdvanceSecondsLeft={autoAdvanceCountdown}
+          onNextSlide={nextSlide}
+          onJumpToSlide={jumpToSlide}
+          quizSlides={quizSlides}
+          onHostAnswered={() => {
+            if (currentSlide?.slideId) {
+              setHostAnsweredSlideId(currentSlide.slideId);
+            }
+          }}
           onEndGame={endGame}
           isRoomLocked={roomInfo?.isLocked}
           onToggleLock={toggleLockRoom}
@@ -1049,16 +1090,6 @@ export default function HostLobbyPage() {
 
               <div className="flex flex-wrap items-center gap-3">
                 <ActionButton
-                  variant="secondary"
-                  onClick={() => {
-                    window.open(`/play/${pinCode}`, "_blank");
-                  }}
-                  icon={ExternalLink}
-                  label="🎮 Vào Chơi Ngay (Chơi 1 Mình)"
-                  className="bg-amber-400 hover:bg-amber-300 border-amber-600 text-amber-950 font-black"
-                />
-
-                <ActionButton
                   variant="outline"
                   onClick={openInviteModal}
                   icon={Users}
@@ -1385,11 +1416,47 @@ export default function HostLobbyPage() {
               <>
                 {currentSlide ? (
               <div className="w-full bg-white rounded-[40px] shadow-[4px_4px_16px_rgba(0,0,0,0.05)] border-4 border-violet-100 p-8 md:p-14 text-center relative">
-                {/* Header thanh thời gian và thứ tự câu hỏi */}
-                <div className="flex items-center justify-between mb-8 max-w-5xl mx-auto">
-                  <div className="inline-block bg-violet-100 border-2 border-violet-200 text-violet-700 font-900 px-6 py-2 rounded-2xl uppercase tracking-widest text-sm shadow-sm">
-                    Câu hỏi {currentSlide?.index !== undefined ? currentSlide.index + 1 : "?"}
-                    {currentSlide.type && ` • ${currentSlide.type}`}
+                {/* Header thanh thời gian và bộ chọn câu hỏi trực tiếp cho Chủ phòng */}
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-8 max-w-5xl mx-auto">
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Chọn câu hỏi"
+                      value={currentSlide?.index ?? 0}
+                      onChange={(e) => jumpToSlide(Number(e.target.value))}
+                      className="bg-violet-100 border-2 border-violet-200 text-violet-800 font-900 px-4 py-2 rounded-2xl text-sm shadow-sm cursor-pointer outline-none"
+                    >
+                      {Array.from({
+                        length:
+                          currentSlide?.totalSlides ||
+                          (quizSlides.length > 0 ? quizSlides.length : 1),
+                      }).map((_, i) => (
+                        <option key={i} value={i}>
+                          Câu hỏi {i + 1}
+                          {quizSlides[i]?.questionText
+                            ? ` • ${String(quizSlides[i].questionText).slice(0, 32)}`
+                            : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const total =
+                          currentSlide?.totalSlides ||
+                          slideCount ||
+                          quizSlides.length ||
+                          1;
+                        if ((currentSlide?.index ?? 0) + 1 >= total) {
+                          endGame();
+                        } else {
+                          nextSlide();
+                        }
+                      }}
+                      className="px-4 py-2 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-900 text-sm shadow-sm flex items-center gap-1 cursor-pointer transition-all"
+                    >
+                      <span>Câu Tiếp</span>
+                      <ChevronRight size={16} />
+                    </button>
                   </div>
 
                   {/* Đồng hồ đếm ngược to rõ */}
@@ -1409,7 +1476,7 @@ export default function HostLobbyPage() {
                   {currentSlide.questionText}
                 </h2>
 
-                {/* 1. DẠNG TRẮC NGHIỆM (QUIZ / POLL) */}
+                {/* 1. DẠNG TRẮC NGHIỆM (QUIZ / POLL) - CHỦ PHÒNG CÓ THỂ BẤM CHỌN TRỰC TIẾP */}
                 {(currentSlide.type === "QUIZ" || currentSlide.type === "POLL" || !currentSlide.type) &&
                   currentSlide.options &&
                   currentSlide.options.length > 0 && (
@@ -1422,18 +1489,55 @@ export default function HostLobbyPage() {
                           "bg-emerald-500 border-emerald-700 shadow-[0_6px_0_0_#047857]",
                         ];
                         const letters = ["A", "B", "C", "D"];
+                        const fullSlideObj =
+                          quizSlides.find(
+                            (s: any) =>
+                              String(s.id).toLowerCase() ===
+                              String(currentSlide.slideId).toLowerCase()
+                          ) || quizSlides[currentSlide.index ?? 0];
+                        const fullOpt =
+                          fullSlideObj?.options?.find(
+                            (fo: any) =>
+                              String(fo.id).toLowerCase() === String(opt.id).toLowerCase()
+                          ) || fullSlideObj?.options?.[idx];
+                        const isCorrectOpt = Boolean(fullOpt?.isCorrect ?? opt?.isCorrect);
+                        const isSelected = String(hostDashboardSelectedOptId) === String(opt.id);
+                        const hasAnsweredDash = hostDashboardSelectedOptId !== null;
                         return (
-                          <div
+                          <button
                             key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setHostDashboardSelectedOptId(String(opt.id));
+                              if (currentSlide?.slideId) {
+                                setHostAnsweredSlideId(currentSlide.slideId);
+                              }
+                            }}
                             className={`${
                               colors[idx % 4]
-                            } text-white rounded-[24px] border-4 p-6 text-left flex items-center gap-6 transform transition-transform`}
+                            } text-white rounded-[24px] border-4 p-6 text-left flex items-center justify-between gap-6 transform transition-all cursor-pointer hover:scale-[1.015] active:translate-y-1 ${
+                              hasAnsweredDash && isCorrectOpt
+                                ? "ring-4 ring-emerald-400 brightness-110"
+                                : hasAnsweredDash && isSelected && !isCorrectOpt
+                                ? "ring-4 ring-rose-300 opacity-90"
+                                : hasAnsweredDash && !isSelected
+                                ? "opacity-70"
+                                : ""
+                            }`}
                           >
-                            <div className="w-14 h-14 bg-white/20 rounded-2xl border-2 border-white/30 flex items-center justify-center text-2xl font-black shrink-0 shadow-inner">
-                              {letters[idx]}
+                            <div className="flex items-center gap-6">
+                              <div className="w-14 h-14 bg-white/20 rounded-2xl border-2 border-white/30 flex items-center justify-center text-2xl font-black shrink-0 shadow-inner">
+                                {letters[idx]}
+                              </div>
+                              <span className="font-800 text-2xl leading-snug">{opt.content}</span>
                             </div>
-                            <span className="font-800 text-2xl leading-snug">{opt.content}</span>
-                          </div>
+                            {hasAnsweredDash && isCorrectOpt && (
+                              <CheckCircle2 size={32} className="text-white shrink-0" />
+                            )}
+                            {hasAnsweredDash && isSelected && !isCorrectOpt && (
+                              <XCircle size={32} className="text-white shrink-0" />
+                            )}
+                          </button>
                         );
                       })}
                     </div>

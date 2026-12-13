@@ -150,6 +150,27 @@ public class GameHub : Hub
                 AvatarUrl    = player.AvatarUrl,
                 JoinedAt     = player.JoinedAt,
             });
+
+            // Nếu phòng đang PLAYING (người chơi vào sau khi Host bấm Bắt Đầu), đẩy ngay câu hỏi hiện tại xuống để chọn đáp án
+            if (room.Status == "PLAYING" && room.Mode != "ASYNC_TOURNAMENT")
+            {
+                var activeSlide = await GetCurrentSlideAsync(room.Id, room.PinCode);
+                if (activeSlide != null)
+                {
+                    var timerCheck = await _timer.CheckAsync(room.Id, player.Id, activeSlide.SlideId);
+                    int remainingSeconds = timerCheck.Status == TimerCheckStatus.Ok
+                        ? Math.Max(1, activeSlide.TimeLimit - (timerCheck.ElapsedMs / 1000))
+                        : activeSlide.TimeLimit;
+
+                    await Clients.Caller.SendAsync("GameStarted", new
+                    {
+                        RoomId  = room.Id,
+                        Mode    = room.Mode,
+                        Message = "Trò chơi đang diễn ra!",
+                    });
+                    await Clients.Caller.SendAsync("SlideStarted", activeSlide with { TimeLimit = remainingSeconds });
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -296,6 +317,8 @@ public class GameHub : Hub
             // Gửi danh sách người chơi hiện có (phòng hợp lệ khi host F5 trang)
             var players = await _roomService.GetRoomActivePlayersAsync(room.Id);
             await Clients.Caller.SendAsync("LoadPlayers", players);
+            var hostArenaProgress = await _roomService.GetRoomPlayersArenaProgressAsync(room.Id);
+            await Clients.Caller.SendAsync("PlayersProgressUpdated", hostArenaProgress);
             await Clients.Caller.SendAsync("HostJoined", new
             {
                 RoomId   = room.Id,
@@ -304,6 +327,21 @@ public class GameHub : Hub
                 IsLocked = LockedRooms.Contains(room.PinCode),
                 Theme    = hostTheme,
             });
+
+            if (room.Status == "PLAYING" && room.Mode != "ASYNC_TOURNAMENT")
+            {
+                var activeSlide = await GetCurrentSlideAsync(room.Id, room.PinCode);
+                if (activeSlide != null)
+                {
+                    await Clients.Caller.SendAsync("GameStarted", new
+                    {
+                        RoomId  = room.Id,
+                        Mode    = room.Mode,
+                        Message = "Trò chơi đang diễn ra!",
+                    });
+                    await Clients.Caller.SendAsync("SlideStarted", activeSlide);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -312,13 +350,21 @@ public class GameHub : Hub
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // ── START GAME (HOST_PACED) ────────────────────────────────────────
-    // Host or Solo Player calls this to transition room status from WAITING → PLAYING
+    // ── START GAME (HOST_PACED - HOST ONLY) ────────────────────────────
+    // Chỉ Chủ phòng (Host) mới được phép bắt đầu trận đấu
     // ═══════════════════════════════════════════════════════════════════
+    [Authorize]
     public async Task StartGame(Guid roomId)
     {
         try
         {
+            var callerUserId = GetUserId(Context);
+            if (!callerUserId.HasValue)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền bắt đầu trận đấu.");
+                return;
+            }
+
             var pinCode = Context.Items["PinCode"] as string;
             Room? room = null;
             if (!string.IsNullOrEmpty(pinCode))
@@ -334,8 +380,14 @@ public class GameHub : Hub
                 await SendErrorAsync("Không tìm thấy phòng.");
                 return;
             }
+            if (room.HostId != callerUserId.Value)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền bắt đầu trận đấu.");
+                return;
+            }
             pinCode = room.PinCode;
             var groupName = $"room_{pinCode}";
+            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
 
             Context.Items["PinCode"]   = pinCode;
             Context.Items["RoomId"]    = room.Id;
@@ -488,13 +540,21 @@ public class GameHub : Hub
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // ── NEXT SLIDE (HOST_PACED) ────────────────────────────────────────
-    // Host or Solo Player advances to the next question
+    // ── NEXT SLIDE & JUMP TO SLIDE (HOST_PACED - HOST ONLY) ────────────
+    // Chỉ Chủ phòng được chuyển câu tiếp theo hoặc chọn bất kỳ câu hỏi nào
     // ═══════════════════════════════════════════════════════════════════
+    [Authorize]
     public async Task NextSlide(Guid roomId)
     {
         try
         {
+            var callerUserId = GetUserId(Context);
+            if (!callerUserId.HasValue)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền chuyển câu hỏi.");
+                return;
+            }
+
             var pinCode = Context.Items["PinCode"] as string;
             Room? room = null;
             if (!string.IsNullOrEmpty(pinCode))
@@ -506,17 +566,23 @@ public class GameHub : Hub
                 room = await _roomService.GetRoomByIdAsync(roomId);
             }
             if (room == null || room.Status == "FINISHED") return;
+            if (room.HostId != callerUserId.Value)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền chuyển câu hỏi.");
+                return;
+            }
 
             pinCode = room.PinCode;
             var groupName = $"room_{pinCode}";
+            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
             Context.Items["PinCode"]   = pinCode;
             Context.Items["RoomId"]    = room.Id;
             Context.Items["GroupName"] = groupName;
 
-            // Chống gọi NextSlide liên tiếp trong vòng 2.5 giây gây nhảy cóc câu hỏi (an toàn đa luồng khi cả Host & Player auto-advance)
+            // Chống double-click chuyển 2 câu liên tiếp trong 750ms
             lock (SlideTransitionLock)
             {
-                if (LastSlideTransitionTime.TryGetValue(pinCode, out var lastTime) && (DateTime.UtcNow - lastTime).TotalMilliseconds < 2500)
+                if (LastSlideTransitionTime.TryGetValue(pinCode, out var lastTime) && (DateTime.UtcNow - lastTime).TotalMilliseconds < 750)
                 {
                     _logger.LogWarning("NextSlide ignored due to rapid successive trigger in room {PinCode}", pinCode);
                     return;
@@ -525,16 +591,16 @@ public class GameHub : Hub
             }
 
             // Xử lý phạt timeout cho những người không nộp ở câu hỏi trước (cho Battle Royale)
-            var prevSlide = await GetCurrentSlideAsync(roomId, pinCode);
+            var prevSlide = await GetCurrentSlideAsync(room.Id, pinCode);
             if (prevSlide != null)
             {
-                await _roomService.ApplyBattleRoyaleTimeoutPenaltyAsync(roomId, prevSlide.SlideId);
+                await _roomService.ApplyBattleRoyaleTimeoutPenaltyAsync(room.Id, prevSlide.SlideId);
             }
 
             var quiz = await _quizService.GetQuizDetailAsync(room.QuizId);
             if (quiz is null)
             {
-                await EndGame(roomId);
+                await EndGameInternalAsync(room);
                 return;
             }
 
@@ -544,7 +610,7 @@ public class GameHub : Hub
 
             if (slides.Count == 0)
             {
-                await EndGame(roomId);
+                await EndGameInternalAsync(room);
                 return;
             }
 
@@ -556,52 +622,124 @@ public class GameHub : Hub
             {
                 // No more slides → end game
                 _logger.LogInformation("All {Count} questions completed in room {PinCode}. Ending game.", slides.Count, pinCode);
-                await EndGame(roomId);
+                await EndGameInternalAsync(room);
                 return;
             }
 
             RoomSlideIndex[pinCode] = nextIdx;
-
-            var slideDto = await GetCurrentSlideAsync(roomId, pinCode);
-
-            if (slideDto is null)
-            {
-                await EndGame(roomId);
-                return;
-            }
-
-            await _timer.StartRoomSlideAsync(roomId, slideDto.SlideId, slideDto.TimeLimit);
-            await Clients.Group(groupName).SendAsync("SlideStarted", slideDto);
-
-            // Đồng bộ tiến độ đấu trường toàn phòng khi chuyển sang câu hỏi tiếp theo
-            var nextSlideProgress = await _roomService.GetRoomPlayersArenaProgressAsync(roomId, null, 0, slideDto.SlideId);
-            await Clients.Group(groupName).SendAsync("PlayersProgressUpdated", nextSlideProgress);
-
-            var roomTheme = await _roomService.GetRoomThemeAsync(roomId);
-            if (roomTheme == "DEFUSE_BOMB")
-            {
-                var bombState = await _roomService.GetBombDefusalStateAsync(roomId, slideDto.SlideId);
-                await Clients.Group(groupName).SendAsync("BombDefusalUpdated", bombState);
-            }
-            if (roomTheme == "WORD_HUNTER")
-            {
-                var wordHunterState = await _roomService.GetWordHunterStateAsync(roomId, slideDto.SlideId);
-                await Clients.Group(groupName).SendAsync("WordHunterUpdated", wordHunterState);
-            }
-            if (roomTheme == "BRIDGE_BUILDER")
-            {
-                var bridgeState = await _roomService.GetBridgeBuilderStateAsync(roomId, slideDto.SlideId);
-                await Clients.Group(groupName).SendAsync("BridgeBuilderUpdated", bridgeState);
-            }
-            if (roomTheme == "CIRCUIT_CONNECT")
-            {
-                var circuitState = await _roomService.GetCircuitConnectStateAsync(roomId, slideDto.SlideId);
-                await Clients.Group(groupName).SendAsync("CircuitConnectUpdated", circuitState);
-            }
+            await BroadcastActiveSlideAsync(room, pinCode, groupName);
         }
         catch (Exception ex)
         {
             await SendErrorAsync(ex.Message);
+        }
+    }
+
+    [Authorize]
+    public async Task JumpToSlide(Guid roomId, int slideIndex)
+    {
+        try
+        {
+            var callerUserId = GetUserId(Context);
+            if (!callerUserId.HasValue)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền chọn câu hỏi.");
+                return;
+            }
+
+            var pinCode = Context.Items["PinCode"] as string;
+            Room? room = null;
+            if (!string.IsNullOrEmpty(pinCode))
+            {
+                room = await _roomService.GetRoomByPinAsync(pinCode);
+            }
+            if (room == null)
+            {
+                room = await _roomService.GetRoomByIdAsync(roomId);
+            }
+            if (room == null || room.Status == "FINISHED") return;
+            if (room.HostId != callerUserId.Value)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền chọn câu hỏi.");
+                return;
+            }
+
+            var quiz = await _quizService.GetQuizDetailAsync(room.QuizId);
+            var slides = quiz?.Slides.OrderBy(s => s.OrderIndex).ToList();
+            if (slides == null || slides.Count == 0)
+            {
+                await SendErrorAsync("Bộ đề chưa có câu hỏi nào.");
+                return;
+            }
+
+            pinCode = room.PinCode;
+            var groupName = $"room_{pinCode}";
+            await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
+            Context.Items["PinCode"]   = pinCode;
+            Context.Items["RoomId"]    = room.Id;
+            Context.Items["GroupName"] = groupName;
+
+            int targetIdx = Math.Clamp(slideIndex, 0, slides.Count - 1);
+            lock (SlideTransitionLock)
+            {
+                RoomSlideIndex[pinCode] = targetIdx;
+                LastSlideTransitionTime[pinCode] = DateTime.UtcNow;
+            }
+
+            if (room.Status == "WAITING")
+            {
+                await _roomService.UpdateRoomStatusAsync(room.Id, "PLAYING");
+                await Clients.Group(groupName).SendAsync("GameStarted", new
+                {
+                    RoomId  = room.Id,
+                    Mode    = room.Mode,
+                    Message = "Trò chơi bắt đầu!",
+                });
+            }
+
+            await BroadcastActiveSlideAsync(room, pinCode, groupName);
+        }
+        catch (Exception ex)
+        {
+            await SendErrorAsync(ex.Message);
+        }
+    }
+
+    private async Task BroadcastActiveSlideAsync(Room room, string pinCode, string groupName)
+    {
+        var slideDto = await GetCurrentSlideAsync(room.Id, pinCode);
+        if (slideDto is null)
+        {
+            await EndGameInternalAsync(room);
+            return;
+        }
+
+        await _timer.StartRoomSlideAsync(room.Id, slideDto.SlideId, slideDto.TimeLimit);
+        await Clients.Group(groupName).SendAsync("SlideStarted", slideDto);
+
+        var nextSlideProgress = await _roomService.GetRoomPlayersArenaProgressAsync(room.Id, null, 0, slideDto.SlideId);
+        await Clients.Group(groupName).SendAsync("PlayersProgressUpdated", nextSlideProgress);
+
+        var roomTheme = await _roomService.GetRoomThemeAsync(room.Id);
+        if (roomTheme == "DEFUSE_BOMB")
+        {
+            var bombState = await _roomService.GetBombDefusalStateAsync(room.Id, slideDto.SlideId);
+            await Clients.Group(groupName).SendAsync("BombDefusalUpdated", bombState);
+        }
+        if (roomTheme == "WORD_HUNTER")
+        {
+            var wordHunterState = await _roomService.GetWordHunterStateAsync(room.Id, slideDto.SlideId);
+            await Clients.Group(groupName).SendAsync("WordHunterUpdated", wordHunterState);
+        }
+        if (roomTheme == "BRIDGE_BUILDER")
+        {
+            var bridgeState = await _roomService.GetBridgeBuilderStateAsync(room.Id, slideDto.SlideId);
+            await Clients.Group(groupName).SendAsync("BridgeBuilderUpdated", bridgeState);
+        }
+        if (roomTheme == "CIRCUIT_CONNECT")
+        {
+            var circuitState = await _roomService.GetCircuitConnectStateAsync(room.Id, slideDto.SlideId);
+            await Clients.Group(groupName).SendAsync("CircuitConnectUpdated", circuitState);
         }
     }
 
@@ -759,36 +897,66 @@ public class GameHub : Hub
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    // ── END GAME ───────────────────────────────────────────────────────
+    // ── END GAME (HOST ONLY) ───────────────────────────────────────────
     // ═══════════════════════════════════════════════════════════════════
+    [Authorize]
     public async Task EndGame(Guid roomId)
     {
         try
         {
-            // Update rooms.status = 'FINISHED', rooms.end_time = NOW
-            await _roomService.UpdateRoomStatusAsync(roomId, "FINISHED");
-
-            var pinCode   = Context.Items["PinCode"] as string ?? "";
-            var groupName = $"room_{pinCode}";
-            RoomSlideIndex.Remove(pinCode);
-            LastSlideTransitionTime.Remove(pinCode);
-
-            // Final leaderboard
-            var finalLeaderboard = await _roomService.GetLeaderboardAsync(roomId);
-
-            await Clients.Group(groupName).SendAsync("GameEnded", new
+            var callerUserId = GetUserId(Context);
+            if (!callerUserId.HasValue)
             {
-                RoomId      = roomId,
-                Message     = "Trò chơi kết thúc! Cảm ơn đã tham gia.",
-                Leaderboard = finalLeaderboard,
-            });
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền kết thúc trận đấu.");
+                return;
+            }
 
-            _logger.LogInformation("Game ended in room {RoomId}", roomId);
+            var pinCode = Context.Items["PinCode"] as string;
+            Room? room = !string.IsNullOrEmpty(pinCode)
+                ? await _roomService.GetRoomByPinAsync(pinCode)
+                : await _roomService.GetRoomByIdAsync(roomId);
+            if (room == null)
+            {
+                room = await _roomService.GetRoomByIdAsync(roomId);
+            }
+            if (room == null)
+            {
+                await SendErrorAsync("Không tìm thấy phòng.");
+                return;
+            }
+            if (room.HostId != callerUserId.Value)
+            {
+                await SendErrorAsync("Chỉ chủ phòng mới có quyền kết thúc trận đấu.");
+                return;
+            }
+
+            await EndGameInternalAsync(room);
         }
         catch (Exception ex)
         {
             await SendErrorAsync(ex.Message);
         }
+    }
+
+    private async Task EndGameInternalAsync(Room room)
+    {
+        await _roomService.UpdateRoomStatusAsync(room.Id, "FINISHED");
+
+        var pinCode   = room.PinCode;
+        var groupName = $"room_{pinCode}";
+        RoomSlideIndex.Remove(pinCode);
+        LastSlideTransitionTime.Remove(pinCode);
+
+        var finalLeaderboard = await _roomService.GetLeaderboardAsync(room.Id);
+
+        await Clients.Group(groupName).SendAsync("GameEnded", new
+        {
+            RoomId      = room.Id,
+            Message     = "Trò chơi kết thúc! Cảm ơn đã tham gia.",
+            Leaderboard = finalLeaderboard,
+        });
+
+        _logger.LogInformation("Game ended in room {RoomId}", room.Id);
     }
 
     // ═══════════════════════════════════════════════════════════════════

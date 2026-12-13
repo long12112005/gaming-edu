@@ -453,7 +453,7 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
 
   const currentSlide = slides[currentSlideIndex] || null;
   const totalJoinedPlayers = lobbyState.teamACount + lobbyState.teamBCount;
-  const canStartMatch = isHost || totalJoinedPlayers >= 1;
+  const canStartMatch = isHost;
   const teamDiff = Math.abs(lobbyState.teamACount - lobbyState.teamBCount);
   const isSpectatorMode = isHost && myTeamSide !== "TEAM_A" && myTeamSide !== "TEAM_B";
   const isMyTeamTurn = Boolean(!currentTurnTeam || myTeamSide === currentTurnTeam);

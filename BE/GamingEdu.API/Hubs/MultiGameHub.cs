@@ -128,6 +128,12 @@ public class MultiGameHub : Hub
                 .FirstOrDefaultAsync(r => r.PinCode == pinCode)
                 ?? throw new KeyNotFoundException($"Không tìm thấy phòng {pinCode}.");
 
+            var callerUserId = GetCurrentUserId();
+            if (!callerUserId.HasValue || room.HostId != callerUserId.Value)
+            {
+                throw new InvalidOperationException("Chỉ chủ phòng mới có quyền bắt đầu trận đấu.");
+            }
+
             room.Status = "PLAYING";
             room.StartTime = DateTime.UtcNow;
             room.EndTime = null;
@@ -209,9 +215,22 @@ public class MultiGameHub : Hub
 
             if (room.Status == "WAITING")
             {
-                room.Status = "PLAYING";
-                room.StartTime ??= DateTime.UtcNow;
-                await _db.SaveChangesAsync();
+                var callerUserId = GetCurrentUserId();
+                if (callerUserId.HasValue && room.HostId == callerUserId.Value)
+                {
+                    room.Status = "PLAYING";
+                    room.StartTime ??= DateTime.UtcNow;
+                    await _db.SaveChangesAsync();
+                }
+                else
+                {
+                    await Clients.Caller.SendAsync("SlideAnswerResult", new
+                    {
+                        Success = false,
+                        Message = "Vui lòng đợi chủ phòng bắt đầu trận đấu!"
+                    });
+                    return;
+                }
             }
             else if (room.Status != "PLAYING")
             {
@@ -462,6 +481,12 @@ public class MultiGameHub : Hub
                 .FirstOrDefaultAsync(r => r.PinCode == pinCode)
                 ?? throw new KeyNotFoundException($"Không tìm thấy phòng {pinCode}.");
 
+            var callerUserId = GetCurrentUserId();
+            if (!callerUserId.HasValue || room.HostId != callerUserId.Value)
+            {
+                throw new InvalidOperationException("Chỉ chủ phòng mới có quyền đặt lại trận đấu.");
+            }
+
             room.Status = "WAITING";
             room.IsEarlyFinished = false;
             room.EndTime = null;
@@ -523,6 +548,12 @@ public class MultiGameHub : Hub
         {
             var room = await _db.Rooms.FirstOrDefaultAsync(r => r.PinCode == pinCode)
                 ?? throw new KeyNotFoundException($"Không tìm thấy phòng {pinCode}.");
+
+            var callerUserId = GetCurrentUserId();
+            if (!callerUserId.HasValue || room.HostId != callerUserId.Value)
+            {
+                throw new InvalidOperationException("Chỉ chủ phòng mới có quyền kết thúc trận đấu.");
+            }
 
             room.Status = "FINISHED";
             room.IsEarlyFinished = true;

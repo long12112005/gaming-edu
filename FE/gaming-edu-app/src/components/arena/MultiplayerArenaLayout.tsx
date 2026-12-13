@@ -16,6 +16,10 @@ import {
   Maximize2,
   Award,
   Zap,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Send,
 } from "lucide-react";
 import GlobalMinimapBar from "./GlobalMinimapBar";
 import UniversalQuestionHUD from "./UniversalQuestionHUD";
@@ -42,6 +46,9 @@ interface MultiplayerArenaLayoutProps {
   totalPlayersCount?: number;
   autoAdvanceSecondsLeft?: number | null;
   onNextSlide?: () => void;
+  onJumpToSlide?: (slideIndex: number) => void;
+  quizSlides?: any[];
+  onHostAnswered?: (isCorrect: boolean) => void;
   onEndGame?: () => void;
   isRoomLocked?: boolean;
   onToggleLock?: (locked: boolean) => void;
@@ -84,6 +91,9 @@ export default function MultiplayerArenaLayout({
   totalPlayersCount = 0,
   autoAdvanceSecondsLeft,
   onNextSlide,
+  onJumpToSlide,
+  quizSlides = [],
+  onHostAnswered,
   onEndGame,
   isRoomLocked = false,
   onToggleLock,
@@ -108,12 +118,106 @@ export default function MultiplayerArenaLayout({
     Math.round((answeredCount / totalEffectivePlayers) * 100)
   );
 
+  // Interactive Host Test / Play States (reset on each new slide)
+  const [hostSelectedOptId, setHostSelectedOptId] = useState<string | null>(null);
+  const [hostBlankText, setHostBlankText] = useState("");
+  const [hostBlankSubmitted, setHostBlankSubmitted] = useState(false);
+  const [hostSelectedLeft, setHostSelectedLeft] = useState<string | null>(null);
+  const [hostSelectedRight, setHostSelectedRight] = useState<string | null>(null);
+  const [hostMatchingPairs, setHostMatchingPairs] = useState<Record<string, string>>({});
+  const [hostMatchingSubmitted, setHostMatchingSubmitted] = useState(false);
+
+  useEffect(() => {
+    setHostSelectedOptId(null);
+    setHostBlankText("");
+    setHostBlankSubmitted(false);
+    setHostSelectedLeft(null);
+    setHostSelectedRight(null);
+    setHostMatchingPairs({});
+    setHostMatchingSubmitted(false);
+  }, [currentSlide?.slideId, currentSlide?.index]);
+
+  const fullHostSlide = useMemo(() => {
+    if (!currentSlide || !quizSlides || quizSlides.length === 0) return null;
+    return (
+      quizSlides.find(
+        (s: any) => String(s.id).toLowerCase() === String(currentSlide.slideId).toLowerCase()
+      ) ||
+      (typeof currentSlide.index === "number" ? quizSlides[currentSlide.index] : null) ||
+      null
+    );
+  }, [currentSlide, quizSlides]);
+
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. GIAO DIỆN MÀN HÌNH CHỦ PHÒNG (HOST VIEW - PROJECTOR STAGE)
   // ═══════════════════════════════════════════════════════════════════════════
   if (viewMode === "host") {
     const questionType = currentSlide?.type?.toUpperCase() || "QUIZ";
     const options = currentSlide?.options || [];
+    const currentIdx = currentSlide?.index ?? 0;
+    const totalSlidesCount =
+      currentSlide?.totalSlides || (quizSlides.length > 0 ? quizSlides.length : 1);
+    const isLastHostSlide = currentIdx + 1 >= totalSlidesCount;
+
+    const fullOptions: any[] = fullHostSlide?.options || [];
+    const isHostQuizAnswered = hostSelectedOptId !== null;
+
+    const checkOptionCorrect = (opt: any, idx: number): boolean => {
+      if (questionType === "POLL") return true;
+      const matched =
+        fullOptions.find(
+          (fo: any) => String(fo.id).toLowerCase() === String(opt.id).toLowerCase()
+        ) || fullOptions[idx];
+      return Boolean(matched?.isCorrect ?? opt?.isCorrect);
+    };
+
+    const hasCorrectMetadata =
+      questionType === "POLL" ||
+      fullOptions.some((fo: any) => fo?.isCorrect === true) ||
+      options.some((o: any) => o?.isCorrect === true);
+
+    const selectedHostIdx = options.findIndex(
+      (o: any) => String(o.id) === String(hostSelectedOptId)
+    );
+    const isHostSelectionCorrect =
+      selectedHostIdx >= 0 && hasCorrectMetadata
+        ? checkOptionCorrect(options[selectedHostIdx], selectedHostIdx)
+        : true;
+
+    const expectedBlankAnswers: string[] = fullOptions
+      .flatMap((fo: any) => {
+        const list: string[] = [];
+        if (fo?.blankKeywords) {
+          try {
+            const parsed =
+              typeof fo.blankKeywords === "string" && fo.blankKeywords.trim().startsWith("[")
+                ? JSON.parse(fo.blankKeywords)
+                : String(fo.blankKeywords).split(",");
+            if (Array.isArray(parsed)) {
+              list.push(...parsed.map((x) => String(x).trim()).filter(Boolean));
+            }
+          } catch {
+            list.push(
+              ...String(fo.blankKeywords)
+                .split(",")
+                .map((x) => x.trim())
+                .filter(Boolean)
+            );
+          }
+        }
+        if (fo?.isCorrect && fo?.content) {
+          list.push(String(fo.content).trim());
+        }
+        return list;
+      })
+      .filter(Boolean);
+
+    const isHostBlankCorrect =
+      hostBlankSubmitted &&
+      (expectedBlankAnswers.length === 0 ||
+        expectedBlankAnswers.some(
+          (ans) => ans.toLowerCase() === hostBlankText.trim().toLowerCase()
+        ));
 
     return (
       <div className="relative w-full h-screen bg-[#070B19] text-white flex flex-col overflow-hidden font-sans select-none">
@@ -143,27 +247,83 @@ export default function MultiplayerArenaLayout({
                 )}
               </div>
               <p className="text-[10px] sm:text-[11px] font-mono text-indigo-300">
-                {players.length} THÍ SINH ĐANG THI ĐẤU • ĐỒNG BỘ THỜI GIAN THỰC
+                {players.length} THÍ SINH ĐANG THI ĐẤU • CHỦ PHÒNG ĐIỀU KHIỂN TRỰC TIẾP
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
             {/* Bộ đếm số người đã trả lời */}
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/15">
+            <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/15">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                 Đã nộp:
               </span>
               <span className="text-sm font-heading font-black text-emerald-400">
-                {answeredCount}/{totalEffectivePlayers} ({answeredPercentage}%)
+                {answeredCount}/{players.length} ({players.length > 0 ? answeredPercentage : 0}%)
               </span>
             </div>
 
-            {/* Slide Question Counter */}
-            <div className="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 font-heading font-bold text-xs">
-              CÂU {currentSlide?.index !== undefined ? currentSlide.index + 1 : "?"}
-              {currentSlide?.totalSlides ? ` / ${currentSlide.totalSlides}` : ""}
+            {/* Bộ Chọn & Chuyển Câu Hỏi Cho Chủ Phòng */}
+            <div className="flex items-center gap-1 bg-indigo-950/70 border border-indigo-400/40 rounded-xl p-1">
+              {onJumpToSlide && (
+                <button
+                  type="button"
+                  disabled={currentIdx <= 0}
+                  onClick={() => onJumpToSlide(currentIdx - 1)}
+                  className="p-1.5 rounded-lg hover:bg-indigo-500/30 text-indigo-200 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  title="Câu trước"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+              )}
+
+              {onJumpToSlide && totalSlidesCount > 0 ? (
+                <select
+                  aria-label="Chọn câu hỏi"
+                  value={currentIdx}
+                  onChange={(e) => onJumpToSlide(Number(e.target.value))}
+                  className="bg-slate-900 text-indigo-100 font-heading font-black text-xs px-2 py-1 rounded-lg border border-indigo-400/30 outline-none cursor-pointer max-w-[150px] sm:max-w-[210px] truncate"
+                >
+                  {Array.from({ length: totalSlidesCount }).map((_, i) => {
+                    const qText = quizSlides[i]?.questionText;
+                    const shortText = qText
+                      ? ` - ${String(qText).slice(0, 24)}${String(qText).length > 24 ? "..." : ""}`
+                      : "";
+                    return (
+                      <option key={i} value={i} className="bg-slate-900 text-white">
+                        Câu {i + 1}/{totalSlidesCount}
+                        {shortText}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <div className="px-2.5 py-1 text-indigo-200 font-heading font-bold text-xs">
+                  CÂU {currentSlide?.index !== undefined ? currentSlide.index + 1 : "?"}
+                  {totalSlidesCount ? ` / ${totalSlidesCount}` : ""}
+                </div>
+              )}
+
+              {(onNextSlide || onEndGame) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isLastHostSlide) {
+                      onEndGame?.();
+                    } else if (onJumpToSlide) {
+                      onJumpToSlide(currentIdx + 1);
+                    } else {
+                      onNextSlide?.();
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-heading font-black text-xs flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                  title={isLastHostSlide ? "Kết thúc bài thi" : "Chuyển sang câu tiếp theo"}
+                >
+                  <span className="hidden sm:inline">{isLastHostSlide ? "Tổng Kết" : "Câu Tiếp"}</span>
+                  <ChevronRight size={14} />
+                </button>
+              )}
             </div>
 
             {/* Timer */}
@@ -271,10 +431,10 @@ export default function MultiplayerArenaLayout({
               {/* Question Badge */}
               <div className="flex items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-heading font-black tracking-wider uppercase">
-                  {questionType === "QUIZ" && "Trắc Nghiệm (Quiz)"}
-                  {questionType === "BLANK" && "Điền Khuyết (Fill-in)"}
+                  {(questionType === "QUIZ" || questionType === "POLL") && "Trắc Nghiệm (Quiz)"}
+                  {(questionType === "BLANK" || questionType === "FILL_IN_BLANK" || questionType === "FILL_IN_THE_BLANK") && "Điền Khuyết (Fill-in)"}
                   {questionType === "MATCHING" && "Ghép Cặp (Matching)"}
-                  {questionType === "WORDCLOUD" && "Đám Mây Từ Khóa (Word Cloud)"}
+                  {(questionType === "WORDCLOUD" || questionType === "WORD_CLOUD") && "Đám Mây Từ Khóa (Word Cloud)"}
                 </span>
                 {currentSlide?.points && (
                   <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 text-xs font-bold">
@@ -299,23 +459,282 @@ export default function MultiplayerArenaLayout({
                 </div>
               )}
 
-              {/* Quiz Options Preview for Host Display */}
-              {questionType === "QUIZ" && options.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-3xl mt-4 text-left">
-                  {options.map((opt: any, idx: number) => {
-                    const style = QUIZ_OPTION_STYLES[idx % QUIZ_OPTION_STYLES.length];
-                    return (
-                      <div
-                        key={opt.id || idx}
-                        className={`p-4 rounded-2xl border-2 bg-gradient-to-r ${style.bg} ${style.border} text-white font-heading font-bold text-sm sm:text-base flex items-center gap-3 shadow-md`}
+              {/* 1. Interactive Quiz Options for Host */}
+              {(questionType === "QUIZ" || questionType === "POLL") && options.length > 0 && (
+                <div className="w-full max-w-3xl mt-4 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left">
+                    {options.map((opt: any, idx: number) => {
+                      const style = QUIZ_OPTION_STYLES[idx % QUIZ_OPTION_STYLES.length];
+                      const optIdStr = String(opt.id ?? idx);
+                      const isSelected = String(hostSelectedOptId) === optIdStr;
+                      const isCorrectOpt = checkOptionCorrect(opt, idx);
+                      const showFeedback = isHostQuizAnswered && hasCorrectMetadata;
+
+                      return (
+                        <button
+                          key={opt.id || idx}
+                          type="button"
+                          onClick={() => {
+                            setHostSelectedOptId(optIdStr);
+                            onHostAnswered?.(hasCorrectMetadata ? isCorrectOpt : true);
+                          }}
+                          className={`p-4 rounded-2xl border-2 bg-gradient-to-r ${style.bg} ${style.border} text-white font-heading font-bold text-sm sm:text-base flex items-center justify-between gap-3 shadow-md transition-all cursor-pointer hover:scale-[1.015] active:scale-[0.985] ${
+                            showFeedback && isCorrectOpt
+                              ? "ring-4 ring-emerald-400 border-emerald-300 brightness-110"
+                              : showFeedback && isSelected && !isCorrectOpt
+                              ? "ring-4 ring-rose-400 border-rose-300 opacity-90"
+                              : isHostQuizAnswered && !isSelected
+                              ? "opacity-70"
+                              : isSelected
+                              ? "ring-4 ring-white"
+                              : ""
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center font-black text-sm shrink-0">
+                              {style.key}
+                            </span>
+                            <span className="break-words text-left">
+                              {opt.text || opt.content || "Tùy chọn"}
+                            </span>
+                          </div>
+                          {showFeedback && isCorrectOpt && (
+                            <span className="w-7 h-7 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow">
+                              <Check size={16} className="stroke-[3]" />
+                            </span>
+                          )}
+                          {showFeedback && isSelected && !isCorrectOpt && (
+                            <span className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0 shadow">
+                              <X size={16} className="stroke-[3]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isHostQuizAnswered && (
+                    <div
+                      className={`px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-black flex items-center justify-between gap-3 ${
+                        isHostSelectionCorrect
+                          ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                          : "bg-rose-500/20 border-rose-400/50 text-rose-200"
+                      }`}
+                    >
+                      <span>
+                        {hasCorrectMetadata
+                          ? isHostSelectionCorrect
+                            ? `✓ Chính xác! (+${currentSlide?.points || 1000} điểm)`
+                            : "✗ Chưa chính xác — Đáp án đúng đã được tô sáng viền xanh!"
+                          : "✓ Đã chọn phương án!"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setHostSelectedOptId(null)}
+                        className="underline text-xs text-white/80 hover:text-white cursor-pointer"
                       >
-                        <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center font-black text-sm shrink-0">
-                          {style.shape}
-                        </span>
-                        <span className="truncate">{opt.text || opt.content || "Tùy chọn"}</span>
-                      </div>
-                    );
-                  })}
+                        Chọn lại
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 2. Interactive Fill-in-Blank for Host */}
+              {(questionType === "BLANK" ||
+                questionType === "FILL_IN_BLANK" ||
+                questionType === "FILL_IN_THE_BLANK") && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!hostBlankText.trim()) return;
+                    setHostBlankSubmitted(true);
+                    const ok =
+                      expectedBlankAnswers.length === 0 ||
+                      expectedBlankAnswers.some(
+                        (ans) => ans.toLowerCase() === hostBlankText.trim().toLowerCase()
+                      );
+                    onHostAnswered?.(ok);
+                  }}
+                  className="w-full max-w-xl mt-4 space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={hostBlankText}
+                      onChange={(e) => {
+                        setHostBlankText(e.target.value);
+                        setHostBlankSubmitted(false);
+                      }}
+                      placeholder="Nhập từ khóa đáp án để kiểm tra..."
+                      className="flex-1 px-4 py-3 rounded-2xl bg-slate-950/90 border-2 border-indigo-400/50 text-white font-bold text-sm sm:text-base outline-none focus:border-amber-400 select-text"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!hostBlankText.trim()}
+                      className="px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-heading font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    >
+                      <Send size={15} />
+                      <span>Kiểm Tra</span>
+                    </button>
+                  </div>
+                  {hostBlankSubmitted && (
+                    <div
+                      className={`px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-black ${
+                        isHostBlankCorrect
+                          ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                          : "bg-rose-500/20 border-rose-400/50 text-rose-200"
+                      }`}
+                    >
+                      {isHostBlankCorrect
+                        ? "✓ Đáp án chính xác!"
+                        : `✗ Chưa khớp${
+                            expectedBlankAnswers.length > 0
+                              ? ` — Đáp án đúng: ${expectedBlankAnswers.join(" / ")}`
+                              : ""
+                          }`}
+                    </div>
+                  )}
+                </form>
+              )}
+
+              {/* 3. Interactive Matching for Host */}
+              {questionType === "MATCHING" && options.length > 0 && (
+                <div className="w-full max-w-3xl mt-4 space-y-3 text-left">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <span className="text-[11px] font-black uppercase text-indigo-300 block text-center">
+                        Cột A (Chạm để ghép)
+                      </span>
+                      {options.map((opt: any, idx: number) => {
+                        const leftId = String(opt.id ?? idx);
+                        const pairedRight = hostMatchingPairs[leftId];
+                        const isSelected = hostSelectedLeft === leftId;
+                        return (
+                          <button
+                            key={leftId}
+                            type="button"
+                            onClick={() => {
+                              setHostMatchingSubmitted(false);
+                              if (pairedRight) {
+                                setHostMatchingPairs((prev) => {
+                                  const next = { ...prev };
+                                  delete next[leftId];
+                                  return next;
+                                });
+                                return;
+                              }
+                              if (hostSelectedRight) {
+                                setHostMatchingPairs((prev) => ({
+                                  ...prev,
+                                  [leftId]: hostSelectedRight,
+                                }));
+                                setHostSelectedRight(null);
+                                setHostSelectedLeft(null);
+                              } else {
+                                setHostSelectedLeft(isSelected ? null : leftId);
+                              }
+                            }}
+                            className={`w-full p-3 rounded-xl border-2 text-xs sm:text-sm font-bold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                              pairedRight
+                                ? "bg-emerald-950/60 border-emerald-400 text-emerald-200"
+                                : isSelected
+                                ? "bg-indigo-600 border-cyan-300 text-white"
+                                : "bg-slate-950/80 border-white/15 text-slate-200 hover:border-white/30"
+                            }`}
+                          >
+                            <span className="truncate">{opt.content || opt.text}</span>
+                            {pairedRight && (
+                              <span className="text-[10px] bg-emerald-500/20 px-2 py-0.5 rounded text-emerald-300 truncate max-w-[110px]">
+                                ➔ {pairedRight}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2">
+                      <span className="text-[11px] font-black uppercase text-amber-300 block text-center">
+                        Cột B
+                      </span>
+                      {options.map((opt: any, idx: number) => {
+                        const rightText = String(opt.matchingPair || `Cặp ${idx + 1}`);
+                        const isPaired = Object.values(hostMatchingPairs).includes(rightText);
+                        const isSelected = hostSelectedRight === rightText;
+                        return (
+                          <button
+                            key={`host-right-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setHostMatchingSubmitted(false);
+                              const existingLeft = Object.keys(hostMatchingPairs).find(
+                                (k) => hostMatchingPairs[k] === rightText
+                              );
+                              if (existingLeft) {
+                                setHostMatchingPairs((prev) => {
+                                  const next = { ...prev };
+                                  delete next[existingLeft];
+                                  return next;
+                                });
+                                return;
+                              }
+                              if (hostSelectedLeft) {
+                                setHostMatchingPairs((prev) => ({
+                                  ...prev,
+                                  [hostSelectedLeft]: rightText,
+                                }));
+                                setHostSelectedLeft(null);
+                                setHostSelectedRight(null);
+                              } else {
+                                setHostSelectedRight(isSelected ? null : rightText);
+                              }
+                            }}
+                            className={`w-full p-3 rounded-xl border-2 text-xs sm:text-sm font-bold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                              isPaired
+                                ? "bg-emerald-950/60 border-emerald-400 text-emerald-200"
+                                : isSelected
+                                ? "bg-amber-600 border-amber-300 text-white"
+                                : "bg-slate-950/80 border-white/15 text-slate-200 hover:border-white/30"
+                            }`}
+                          >
+                            <span className="truncate">{rightText}</span>
+                            {isPaired && <Check size={14} className="text-emerald-400 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      disabled={Object.keys(hostMatchingPairs).length === 0}
+                      onClick={() => {
+                        setHostMatchingSubmitted(true);
+                        const allMatched = options.every(
+                          (o: any, i: number) =>
+                            hostMatchingPairs[String(o.id ?? i)] ===
+                            String(o.matchingPair || `Cặp ${i + 1}`)
+                        );
+                        onHostAnswered?.(allMatched);
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-heading font-black text-xs uppercase cursor-pointer transition-all"
+                    >
+                      Kiểm Tra Ghép Cặp ({Object.keys(hostMatchingPairs).length}/{options.length})
+                    </button>
+                    {hostMatchingSubmitted && (
+                      <span className="text-xs font-black text-emerald-300">
+                        {options.every(
+                          (o: any, i: number) =>
+                            hostMatchingPairs[String(o.id ?? i)] ===
+                            String(o.matchingPair || `Cặp ${i + 1}`)
+                        )
+                          ? "✓ Tất cả các cặp đều chính xác!"
+                          : "✗ Có cặp chưa khớp — Chạm vào cặp để nối lại!"}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -324,13 +743,13 @@ export default function MultiplayerArenaLayout({
                 <div className="flex justify-between items-center text-xs font-bold text-slate-400">
                   <span>Tiến độ nộp câu trả lời</span>
                   <span className="text-emerald-400 font-mono">
-                    {answeredCount}/{totalEffectivePlayers} thí sinh ({answeredPercentage}%)
+                    {answeredCount}/{players.length} thí sinh ({players.length > 0 ? answeredPercentage : 0}%)
                   </span>
                 </div>
                 <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-white/10">
                   <div
                     className="h-full bg-gradient-to-r from-emerald-500 via-teal-400 to-indigo-500 rounded-full transition-all duration-300"
-                    style={{ width: `${answeredPercentage}%` }}
+                    style={{ width: `${players.length > 0 ? answeredPercentage : 0}%` }}
                   />
                 </div>
               </div>

@@ -662,6 +662,12 @@ export function useGameHub() {
     }
   }, []);
 
+  const jumpToSlide = useCallback(async (roomId: string, slideIndex: number) => {
+    if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
+      await connectionRef.current.invoke("JumpToSlide", roomId, slideIndex);
+    }
+  }, []);
+
   const startCountdown = useCallback(async (seconds: number = 3) => {
     if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
       await connectionRef.current.invoke("StartCountdown", seconds);
@@ -829,6 +835,7 @@ export function useGameHub() {
     getCircuitConnectState,
     startGame,
     nextSlide,
+    jumpToSlide,
     startCountdown,
     startSlideTimer,
     submitAnswer,
