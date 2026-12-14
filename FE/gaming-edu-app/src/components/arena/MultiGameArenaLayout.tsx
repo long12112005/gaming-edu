@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useMultiGameHub } from "@/hooks/useMultiGameHub";
 import { soundFX } from "@/utils/gameSoundEngine";
+import { api } from "@/lib/api";
 
 // 7 Game Map Components
 import HexConquestMap from "@/components/games/HexConquestMap";
@@ -488,6 +489,8 @@ export default function MultiGameArenaLayout({
     lastAnswerNotification,
     matchEndedData: hubMatchEnded,
     errorMsg,
+    isRoomClosed,
+    roomClosedMessage,
     startMatch,
     resetMatch,
     switchTeam,
@@ -1824,11 +1827,31 @@ export default function MultiGameArenaLayout({
             {isSoundMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-cyan-400" />}
           </button>
 
+          {isHost && !isSoloPin && roomData?.id && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!confirm("Bạn có chắc chắn muốn ĐÓNG PHÒNG chơi này và giải tán tất cả thành viên không?")) return;
+                try {
+                  await api.post(`/rooms/${roomData.id}/close`);
+                  onExit();
+                } catch {
+                  alert("Không thể đóng phòng lúc này.");
+                }
+              }}
+              className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+              title="Đóng phòng và giải tán mọi người chơi"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Đóng Phòng</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onExit}
             className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/60 transition-all flex items-center gap-1 cursor-pointer"
-            title="Rời phòng"
+            title="Rời phòng (Phòng vẫn duy trì, bạn có thể quay lại từ Dashboard)"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Rời phòng</span>
@@ -2600,6 +2623,28 @@ export default function MultiGameArenaLayout({
                 Về Trang Chủ
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Thông Báo Phòng Đã Đóng Từ Chủ Phòng Hoặc Giám Sát */}
+      {isRoomClosed && (
+        <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 border-2 border-rose-500/60 rounded-3xl p-8 max-w-md w-full text-center space-y-4 shadow-2xl">
+            <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-400 flex items-center justify-center mx-auto">
+              <LogOut className="w-8 h-8" />
+            </div>
+            <h3 className="text-2xl font-black text-white">Phòng Chơi Đã Đóng</h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {roomClosedMessage || "Chủ phòng hoặc Quản trị viên đã đóng phòng thi đấu này."}
+            </p>
+            <button
+              type="button"
+              onClick={onExit}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-black text-sm cursor-pointer transition-all shadow-lg"
+            >
+              Trở Về Trang Chủ
+            </button>
           </div>
         </div>
       )}

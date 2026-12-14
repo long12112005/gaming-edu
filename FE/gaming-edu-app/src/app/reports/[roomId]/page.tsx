@@ -22,6 +22,7 @@ import {
   AlertTriangle,
   Check,
   Zap,
+  Gamepad2,
 } from "lucide-react";
 import SiteHeader from "@/components/layout/SiteHeader";
 import { api } from "@/lib/api";
@@ -172,12 +173,12 @@ export default function RoomDetailedReportPage({ params }: { params: Promise<{ r
     fetchRoomReport();
   }, [fetchRoomReport]);
 
-  // Kết thúc phòng thi sớm
+  // Kết thúc / đóng phòng thi sớm
   const handleFinishEarly = async () => {
     const targetRoomId = roomInfo?.id || roomId;
     try {
       setFinishing(true);
-      await api.post(`/rooms/${targetRoomId}/finish`);
+      await api.post(`/rooms/${targetRoomId}/close`);
       setRoomInfo((prev) =>
         prev
           ? {
@@ -355,18 +356,28 @@ export default function RoomDetailedReportPage({ params }: { params: Promise<{ r
             </div>
           </div>
 
-          {/* Action Buttons: Kết Thúc Sớm & Xuất Tệp */}
+          {/* Action Buttons: Quản Lý Phòng, Đóng Phòng & Xuất Tệp */}
           <div className="flex items-center gap-2 shrink-0 w-full md:w-auto flex-wrap justify-end">
-            {!isRoomFinished && (
-              <button
-                type="button"
-                onClick={() => setShowFinishConfirm(true)}
-                disabled={finishing}
-                className="px-3.5 py-2.5 rounded-[12px] bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap font-heading disabled:opacity-50"
-              >
-                <AlertTriangle size={15} />
-                <span>Kết Thúc Sớm</span>
-              </button>
+            {!isRoomFinished && roomInfo?.id && (
+              <>
+                <Link
+                  href={`/host/${roomInfo.id}`}
+                  className="px-3.5 py-2.5 rounded-[12px] bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap font-heading"
+                >
+                  <Gamepad2 size={15} />
+                  <span>Quay Lại Quản Lý</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFinishConfirm(true)}
+                  disabled={finishing}
+                  className="px-3.5 py-2.5 rounded-[12px] bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap font-heading disabled:opacity-50 cursor-pointer"
+                >
+                  <AlertTriangle size={15} />
+                  <span>Đóng Phòng</span>
+                </button>
+              </>
             )}
 
             <button

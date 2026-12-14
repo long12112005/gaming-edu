@@ -252,7 +252,8 @@ public record HostedRoomHistoryDto(
     int PlayerCount,
     DateTime CreatedAt,
     DateTime? EndTime = null,
-    bool IsEarlyFinished = false
+    bool IsEarlyFinished = false,
+    string? GameType = "CLASSIC"
 )
 {
     public Guid Id => RoomId;

@@ -97,6 +97,8 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
     combatLogs,
     leaderboard,
     matchResult,
+    isRoomClosed,
+    roomClosedMessage,
     isDoubleShot,
     doubleShotInfo,
     enterNavalLobby,
@@ -519,6 +521,26 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
           >
             {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
+
+          {isHost && roomData?.id && pin !== "SOLO" && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!confirm("Bạn có chắc chắn muốn ĐÓNG PHÒNG Hải Chiến này và giải tán tất cả thuyền viên không?")) return;
+                try {
+                  await api.post(`/rooms/${roomData.id}/close`);
+                  router.push("/dashboard");
+                } catch {
+                  alert("Không thể đóng phòng lúc này.");
+                }
+              }}
+              className="text-xs px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+              title="Đóng phòng và giải tán tất cả người chơi"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Đóng Phòng</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1254,7 +1276,7 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
               <h3 className="text-lg font-bold text-white mb-2">Bạn có chắc muốn thoát phòng?</h3>
               <p className="text-xs text-slate-400 mb-6">
                 {isHost
-                  ? "Nếu bạn thoát, phòng chơi vẫn duy trì nhưng phiên trọng tài sẽ tạm dừng."
+                  ? "Phòng chơi vẫn duy trì — bạn có thể quay lại quản lý hoặc đóng phòng bất cứ lúc nào từ Bảng điều khiển (Dashboard)!"
                   : "Bạn sẽ rời khỏi hạm đội và quay về trang chủ."}
               </p>
               <div className="flex justify-center gap-3">
@@ -1273,6 +1295,27 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
                   Xác nhận thoát
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {isRoomClosed && (
+          <div className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="bg-slate-900 border-2 border-rose-500/60 rounded-3xl p-8 max-w-md w-full text-center space-y-4 shadow-2xl">
+              <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-400 flex items-center justify-center mx-auto">
+                <LogOut className="w-8 h-8" />
+              </div>
+              <h3 className="text-2xl font-black text-white">Phòng Chơi Đã Đóng</h3>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                {roomClosedMessage || "Chủ phòng hoặc Quản trị viên đã đóng phòng thi đấu này."}
+              </p>
+              <button
+                type="button"
+                onClick={() => router.push("/")}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-black text-sm cursor-pointer transition-all shadow-lg"
+              >
+                Trở Về Trang Chủ
+              </button>
             </div>
           </div>
         )}

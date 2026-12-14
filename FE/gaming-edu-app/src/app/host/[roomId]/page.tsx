@@ -1040,7 +1040,8 @@ export default function HostLobbyPage() {
 
                 <ActionButton
                   variant="danger"
-                  onClick={endGame}
+                  onClick={handleCloseRoom}
+                  loading={closingRoom}
                   icon={X}
                   label="Hủy / Đóng Phòng"
                 />

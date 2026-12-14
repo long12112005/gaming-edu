@@ -90,6 +90,25 @@ const GAME_TYPE_LABELS: Record<string, { label: string; emoji: string; badge: st
   },
 };
 
+function getHostManageUrl(room: { id: string; pinCode: string; gameType?: string | null }) {
+  const gt = (room.gameType || "CLASSIC").toUpperCase();
+  if (gt === "NAVAL_WAR") return `/rooms/${room.pinCode}/naval`;
+  if (
+    [
+      "HEX_CONQUEST",
+      "TOWER_DEFENSE",
+      "DRAGON_BOAT",
+      "RUNAWAY_TRAIN",
+      "ARTILLERY_DUEL",
+      "EDU_AMONG_US",
+      "QUIZ_BOMBERMAN",
+    ].includes(gt)
+  ) {
+    return `/rooms/${room.pinCode}/multi-game?game=${encodeURIComponent(gt)}`;
+  }
+  return `/host/${room.id}`;
+}
+
 export default function AdminRoomsPage() {
   const { user, isAuthenticated } = useAuthStore();
   const [isAdminUser, setIsAdminUser] = useState(false);
@@ -479,15 +498,17 @@ export default function AdminRoomsPage() {
                               <span>Báo Cáo</span>
                             </Link>
 
-                            {/* Vào xem trực tiếp */}
-                            <Link
-                              href={`/play/${room.pinCode}`}
-                              target="_blank"
-                              className="p-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 transition-colors"
-                              title="Mở giao diện phòng thi"
-                            >
-                              <ExternalLink size={14} />
-                            </Link>
+                            {/* Vào lại giao diện quản lý phòng của Chủ phòng (nếu đang mở) */}
+                            {isActive && (
+                              <Link
+                                href={getHostManageUrl(room)}
+                                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition-colors flex items-center gap-1 shadow-xs"
+                                title="Mở giao diện quản lý phòng của Chủ phòng"
+                              >
+                                <Gamepad2 size={13} />
+                                <span>Quản Lý</span>
+                              </Link>
+                            )}
 
                             {/* Cưỡng chế đóng phòng (nếu đang mở) */}
                             {isActive && (
@@ -495,10 +516,10 @@ export default function AdminRoomsPage() {
                                 onClick={() => handleForceCloseRoom(room)}
                                 disabled={submittingId === room.id}
                                 className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                title="Cưỡng chế đóng phòng thi đang mở và phát sóng SignalR kết thúc"
+                                title="Đóng phòng ngay lập tức và giải tán toàn bộ người chơi qua SignalR"
                               >
                                 <PowerOff size={13} />
-                                <span>Đóng Phòng</span>
+                                <span>{submittingId === room.id ? "Đang đóng..." : "Đóng Phòng"}</span>
                               </button>
                             )}
                           </div>

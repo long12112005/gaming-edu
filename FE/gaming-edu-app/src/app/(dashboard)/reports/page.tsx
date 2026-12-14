@@ -25,6 +25,8 @@ import {
   TrendingUp,
   TrendingDown,
   HelpCircle,
+  Gamepad2,
+  PowerOff,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -37,11 +39,31 @@ export interface HostedRoomReport {
   pinCode: string;
   quizTitle: string;
   mode: string;
+  gameType?: string;
   playerCount: number;
   status: string;
   createdAt: string;
   endTime?: string;
   isEarlyFinished?: boolean;
+}
+
+function getHostManageUrl(room: { id: string; pinCode: string; gameType?: string | null }) {
+  const gt = (room.gameType || "CLASSIC").toUpperCase();
+  if (gt === "NAVAL_WAR") return `/rooms/${room.pinCode}/naval`;
+  if (
+    [
+      "HEX_CONQUEST",
+      "TOWER_DEFENSE",
+      "DRAGON_BOAT",
+      "RUNAWAY_TRAIN",
+      "ARTILLERY_DUEL",
+      "EDU_AMONG_US",
+      "QUIZ_BOMBERMAN",
+    ].includes(gt)
+  ) {
+    return `/rooms/${room.pinCode}/multi-game?game=${encodeURIComponent(gt)}`;
+  }
+  return `/host/${room.id}`;
 }
 
 export interface PlayedRoomReport {
@@ -111,6 +133,7 @@ export default function ReportsPage() {
       pinCode: r.pinCode || "",
       quizTitle: r.quizTitle || "Bộ đề không tên",
       mode: r.mode || "HOST_PACED",
+      gameType: r.gameType || "CLASSIC",
       playerCount: r.playerCount ?? 0,
       status: r.status || "FINISHED",
       createdAt: r.createdAt || r.created_at || new Date().toISOString(),
@@ -215,16 +238,16 @@ export default function ReportsPage() {
   };
 
   const handleFinishRoomEarly = async (roomId: string, title: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn kết thúc sớm phòng "${title}"? Thí sinh sẽ không thể tiếp tục nộp bài mới.`)) {
+    if (!confirm(`Bạn có chắc chắn muốn đóng phòng "${title}"? Tất cả người chơi trong phòng sẽ nhận thông báo kết thúc ngay lập tức.`)) {
       return;
     }
     try {
       setFinishingRoomId(roomId);
-      await api.post(`/rooms/${roomId}/finish`);
-      setToastMsg({ text: `Đã kết thúc phòng "${title}" thành công!`, type: "success" });
+      await api.post(`/rooms/${roomId}/close`);
+      setToastMsg({ text: `Đã đóng phòng "${title}" và giải tán người chơi thành công!`, type: "success" });
       await fetchReports();
     } catch (err: any) {
-      setToastMsg({ text: err.response?.data?.message || "Không thể kết thúc phòng. Vui lòng thử lại.", type: "error" });
+      setToastMsg({ text: err.response?.data?.message || "Không thể đóng phòng. Vui lòng thử lại.", type: "error" });
     } finally {
       setFinishingRoomId(null);
       setTimeout(() => setToastMsg(null), 3500);
@@ -419,16 +442,27 @@ export default function ReportsPage() {
                     {/* CÁC NÚT THAO TÁC BÁO CÁO */}
                     <div className="flex items-center gap-2.5 w-full md:w-auto justify-end pt-3 md:pt-0 border-t md:border-t-0 border-teal-100 flex-wrap">
                       {room.status !== "FINISHED" && (
-                        <button
-                          type="button"
-                          onClick={() => handleFinishRoomEarly(room.id, room.quizTitle)}
-                          disabled={finishingRoomId === room.id}
-                          className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs md:text-sm rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
-                          title="Kết thúc phòng giải đấu sớm và chốt bảng điểm"
-                        >
-                          <AlertTriangle size={15} />
-                          <span>{finishingRoomId === room.id ? "Đang kết thúc..." : "Kết Thúc Sớm"}</span>
-                        </button>
+                        <>
+                          <Link
+                            href={getHostManageUrl(room)}
+                            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs md:text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
+                            title="Quay lại giao diện quản lý phòng trực tiếp của Chủ phòng"
+                          >
+                            <Gamepad2 size={15} />
+                            <span>Quản Lý Phòng</span>
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => handleFinishRoomEarly(room.id, room.quizTitle)}
+                            disabled={finishingRoomId === room.id}
+                            className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs md:text-sm rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            title="Đóng phòng thi ngay lập tức cho toàn bộ người chơi"
+                          >
+                            <PowerOff size={15} />
+                            <span>{finishingRoomId === room.id ? "Đang đóng..." : "Đóng Phòng"}</span>
+                          </button>
+                        </>
                       )}
 
                       <button

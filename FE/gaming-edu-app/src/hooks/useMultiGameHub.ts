@@ -60,6 +60,8 @@ export function useMultiGameHub(pinCode?: string, playerId?: string) {
   const [isIsolated, setIsIsolated] = useState<boolean>(false);
   const [teamSide, setTeamSide] = useState<string>("TEAM_A");
   const [roomStatus, setRoomStatus] = useState<string>("WAITING");
+  const [isRoomClosed, setIsRoomClosed] = useState<boolean>(false);
+  const [roomClosedMessage, setRoomClosedMessage] = useState<string | null>(null);
   const [roster, setRoster] = useState<{
     teamACount: number;
     teamBCount: number;
@@ -205,6 +207,14 @@ export function useMultiGameHub(pinCode?: string, playerId?: string) {
       setMatchEndedData(ended);
     });
 
+    conn.on("RoomClosed", (data: any) => {
+      setIsRoomClosed(true);
+      setRoomClosedMessage(
+        data?.message || data?.Message || "Phòng thi đấu đã được đóng bởi Chủ phòng hoặc Quản trị viên."
+      );
+      setRoomStatus("FINISHED");
+    });
+
     conn.on("GameError", (msg: string) => {
       setErrorMsg(msg);
       setTimeout(() => setErrorMsg(null), 4000);
@@ -313,6 +323,8 @@ export function useMultiGameHub(pinCode?: string, playerId?: string) {
     lastAnswerResult,
     matchStartedData,
     matchEndedData,
+    isRoomClosed,
+    roomClosedMessage,
     joinGameRoom,
     startMatch,
     resetMatch,

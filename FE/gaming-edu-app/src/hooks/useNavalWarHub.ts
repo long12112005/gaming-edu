@@ -171,6 +171,8 @@ export function useNavalWarHub(pinCode?: string) {
   const [combatLogs, setCombatLogs] = useState<CombatLogItem[]>([]);
   const [leaderboard, setLeaderboard] = useState<NavalPlayerContribution[]>([]);
   const [matchResult, setMatchResult] = useState<NavalMatchResult | null>(null);
+  const [isRoomClosed, setIsRoomClosed] = useState<boolean>(false);
+  const [roomClosedMessage, setRoomClosedMessage] = useState<string | null>(null);
 
   const connectionRef = useRef<signalR.HubConnection | null>(null);
 
@@ -575,6 +577,13 @@ export function useNavalWarHub(pinCode?: string) {
       }
 
       addCombatLog(`TRẬN ĐẤU KẾT THÚC! ${data.winningTeam === "DRAW" ? "Kết quả Hòa!" : `Chiến thắng thuộc về ${data.winningTeam}!`}`, "SUNK");
+    });
+
+    conn.on("RoomClosed", (data: any) => {
+      setIsRoomClosed(true);
+      setRoomClosedMessage(
+        data?.message || data?.Message || "Phòng thi đấu đã được đóng bởi Chủ phòng hoặc Quản trị viên."
+      );
     });
 
     conn.on("NavalReconnected", (data) => {
@@ -1015,6 +1024,8 @@ export function useNavalWarHub(pinCode?: string) {
     combatLogs,
     leaderboard,
     matchResult,
+    isRoomClosed,
+    roomClosedMessage,
     enterNavalLobby,
     joinNavalRoom,
     reconnectRoom,

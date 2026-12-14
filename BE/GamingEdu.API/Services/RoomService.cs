@@ -55,6 +55,7 @@ public interface IRoomService
     Task<RoomDetailedReportDto> GetRoomDetailedReportAsync(Guid roomId, Guid hostId);
     Task<RoomDto> UpdateTournamentSettingsAsync(Guid roomId, Guid hostId, UpdateTournamentSettingsRequest request);
     Task CloseRoomAsync(Guid roomId, Guid hostId);
+    Task BroadcastRoomTerminationAsync(Room room, bool isDisbanded, string message);
     Task<List<object>> GetRoomActivePlayersAsync(Guid roomId);
     Task<List<PlayerArenaProgressDto>> GetRoomPlayersArenaProgressAsync(Guid roomId, Guid? boostedPlayerId = null, int boostedScore = 0, Guid? currentSlideId = null);
     string GenerateQrCodeBase64(string pin);
@@ -66,6 +67,9 @@ public class RoomService : IRoomService
     private readonly ILogger<RoomService>  _logger;
     private readonly FuzzyMatchingService  _fuzzy;
     private readonly IHubContext<NotificationHub> _notificationHub;
+    private readonly IHubContext<GameHub> _gameHub;
+    private readonly IHubContext<MultiGameHub> _multiGameHub;
+    private readonly IHubContext<NavalWarHub> _navalWarHub;
     private readonly ICacheStore _cacheStore;
     private readonly ILeaderboardStore _leaderboard;
 
@@ -74,6 +78,9 @@ public class RoomService : IRoomService
         ILogger<RoomService> logger,
         FuzzyMatchingService fuzzy,
         IHubContext<NotificationHub> notificationHub,
+        IHubContext<GameHub> gameHub,
+        IHubContext<MultiGameHub> multiGameHub,
+        IHubContext<NavalWarHub> navalWarHub,
         ICacheStore cacheStore,
         ILeaderboardStore leaderboard)
     {
@@ -81,6 +88,9 @@ public class RoomService : IRoomService
         _logger = logger;
         _fuzzy  = fuzzy;
         _notificationHub = notificationHub;
+        _gameHub = gameHub;
+        _multiGameHub = multiGameHub;
+        _navalWarHub = navalWarHub;
         _cacheStore = cacheStore;
         _leaderboard = leaderboard;
     }
@@ -865,10 +875,12 @@ public class RoomService : IRoomService
 
         room.IsEarlyFinished = true;
         room.EndTime = DateTime.UtcNow;
-        await UpdateRoomStatusAsync(roomId, "FINISHED");
+        room.Status = "FINISHED";
+        await _db.SaveChangesAsync();
 
-        // Lấy top 3 từ Leaderboard (Redis hoặc DB)
-        var fullLeaderboard = await GetLeaderboardAsync(roomId);
+        // Lấy bảng xếp hạng và phát sóng kết thúc thời gian thực tới mọi người chơi trong phòng
+        var fullLeaderboard = (await GetLeaderboardAsync(roomId)).ToList();
+        await BroadcastRoomTerminationAsync(room, isDisbanded: false, "Chủ phòng đã kết thúc sớm phòng thi đấu.");
         return fullLeaderboard.Take(3);
     }
 
@@ -1231,7 +1243,7 @@ public class RoomService : IRoomService
         return stream.ToArray();
     }
 
-    // ── CLOSE ROOM ─────────────────────────────────────────────────────
+    // ── CLOSE ROOM & REAL-TIME BROADCAST ───────────────────────────────
     public async Task CloseRoomAsync(Guid roomId, Guid hostId)
     {
         var room = await _db.Rooms.FindAsync(roomId)
@@ -1242,9 +1254,85 @@ public class RoomService : IRoomService
         if (!isAdmin && room.HostId != hostId)
             throw new UnauthorizedAccessException("Bạn không phải chủ phòng.");
 
-        room.Status = "CLOSED";
+        room.Status = "FINISHED";
+        room.IsEarlyFinished = true;
         room.EndTime = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+
+        await BroadcastRoomTerminationAsync(
+            room,
+            isDisbanded: true,
+            "Chủ phòng đã đóng phòng thi đấu. Cảm ơn bạn đã tham gia!");
+    }
+
+    public async Task BroadcastRoomTerminationAsync(Room room, bool isDisbanded, string message)
+    {
+        try
+        {
+            var finalLeaderboard = (await GetLeaderboardAsync(room.Id)).ToList();
+
+            // 1. Phòng Thường & Giải Đấu (GameHub: group "room_{pinCode}")
+            var gameGroup = $"room_{room.PinCode}";
+            if (isDisbanded)
+            {
+                await _gameHub.Clients.Group(gameGroup).SendAsync("RoomClosed", new
+                {
+                    RoomId  = room.Id,
+                    PinCode = room.PinCode,
+                    Message = message
+                });
+            }
+            await _gameHub.Clients.Group(gameGroup).SendAsync("GameEnded", new
+            {
+                RoomId      = room.Id,
+                Message     = message,
+                Leaderboard = finalLeaderboard
+            });
+
+            // 2. 7 Chế Độ Multi-Game (MultiGameHub: group "multi_{pinCode}")
+            var multiGroup = $"multi_{room.PinCode}";
+            if (isDisbanded)
+            {
+                await _multiGameHub.Clients.Group(multiGroup).SendAsync("RoomClosed", new
+                {
+                    RoomId  = room.Id,
+                    PinCode = room.PinCode,
+                    Message = message
+                });
+            }
+            await _multiGameHub.Clients.Group(multiGroup).SendAsync("MatchEndedEarly", new
+            {
+                RoomId      = room.Id,
+                EndTime     = room.EndTime ?? DateTime.UtcNow,
+                Winner      = room.WinnerTeam ?? "DRAW",
+                Summary     = message,
+                Leaderboard = Array.Empty<object>(),
+                Message     = message
+            });
+
+            // 3. Hải Tặc Tri Thức (NavalWarHub: group "naval_{pinCode}")
+            var navalGroup = $"naval_{room.PinCode}";
+            if (isDisbanded)
+            {
+                await _navalWarHub.Clients.Group(navalGroup).SendAsync("RoomClosed", new
+                {
+                    RoomId  = room.Id,
+                    PinCode = room.PinCode,
+                    Message = message
+                });
+            }
+            await _navalWarHub.Clients.Group(navalGroup).SendAsync("NavalMatchEnded", new
+            {
+                isGameOver         = true,
+                isEarlyTermination = true,
+                winningTeam        = room.WinnerTeam ?? "DRAW",
+                winReason          = message
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "BroadcastRoomTerminationAsync warning for room {PinCode}", room.PinCode);
+        }
     }
 
     // ── GET ROOM ACTIVE PLAYERS ────────────────────────────────────────
@@ -1274,7 +1362,9 @@ public class RoomService : IRoomService
             .Include(r => r.Quiz)
             .Include(r => r.Players)
             .Where(r => r.HostId == hostId)
-            .OrderByDescending(r => r.CreatedAt)
+            .OrderByDescending(r => r.Status == "PLAYING")
+            .ThenByDescending(r => r.Status == "WAITING")
+            .ThenByDescending(r => r.CreatedAt)
             .Select(r => new HostedRoomHistoryDto(
                 r.Id,
                 r.PinCode,
@@ -1284,7 +1374,8 @@ public class RoomService : IRoomService
                 r.Players.Count,
                 r.CreatedAt,
                 r.EndTime,
-                r.IsEarlyFinished
+                r.IsEarlyFinished,
+                r.GameType ?? "CLASSIC"
             ))
             .ToListAsync();
 

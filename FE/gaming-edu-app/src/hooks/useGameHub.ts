@@ -360,6 +360,13 @@ export function useGameHub() {
     // Khi Host gia nhập phòng
     newConnection.on("HostJoined", (info: any) => {
       setRoomInfo((prev: any) => ({ ...prev, ...info }));
+      if (info?.status === "PLAYING") {
+        setGameState("PLAYING");
+      } else if (info?.status === "FINISHED") {
+        setGameState("FINISHED");
+      } else if (info?.status === "WAITING") {
+        setGameState("WAITING");
+      }
     });
 
     // Tải danh sách người chơi ban đầu

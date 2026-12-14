@@ -446,46 +446,39 @@ public class AdminSystemController : ControllerBase
         }));
     }
 
-    // Cưỡng chế đóng phòng thi bị treo (Force-Close Active Room) + phát tín hiệu SignalR
+    // Cưỡng chế đóng phòng thi đang mở (Admin hoặc chính Chủ phòng của phòng đó) + phát tín hiệu SignalR đóng phòng ngay lập tức
     [HttpPost("rooms/{id:guid}/force-close")]
-    [Authorize(Policy = "RequireAdmin")]
+    [Authorize]
     public async Task<IActionResult> ForceCloseRoom(Guid id)
     {
         var room = await _db.Rooms.FirstOrDefaultAsync(r => r.Id == id);
         if (room == null)
             return NotFound(new ApiResponse<string>(false, "Không tìm thấy phòng thi.", null));
 
-        if (room.Status == "FINISHED")
-            return Ok(new ApiResponse<string>(true, $"Phòng PIN {room.PinCode} đã ở trạng thái kết thúc từ trước.", null));
+        var claim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst("sub")?.Value;
+        Guid.TryParse(claim, out var callerId);
+        var callerUser = callerId != Guid.Empty
+            ? await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == callerId)
+            : null;
+        bool isAdmin = callerUser?.IsAdmin == true || User.HasClaim("is_admin", "true");
+        if (!isAdmin && room.HostId != callerId)
+        {
+            return StatusCode(403, new ApiResponse<string>(false, "Chỉ Quản trị viên hoặc Chủ phòng mới có quyền đóng phòng này.", null));
+        }
 
         room.Status = "FINISHED";
         room.IsEarlyFinished = true;
-        room.EndTime = DateTime.UtcNow;
+        room.EndTime ??= DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
-        // Broadcast đóng phòng tới tất cả client đang kết nối qua GameHub & MultiGameHub
-        try
-        {
-            await _gameHub.Clients.Group(room.PinCode).SendAsync("RoomFinished", new
-            {
-                roomId = room.Id,
-                pinCode = room.PinCode,
-                forcedByAdmin = true,
-                finishedAt = room.EndTime
-            });
-            await _multiGameHub.Clients.Group($"multigame:{room.Id}").SendAsync("GameOver", new
-            {
-                roomId = room.Id,
-                winner = "DRAW",
-                reason = "Phòng thi đã được Quản trị viên hệ thống kết thúc."
-            });
-        }
-        catch
-        {
-            // Bỏ qua lỗi broadcast nếu không có client nào trong group
-        }
+        // Phát sóng đóng phòng tới toàn bộ thí sinh đang ở trong phòng trên cả 3 Hub (GameHub, MultiGameHub, NavalWarHub)
+        var reasonMsg = isAdmin && room.HostId != callerId
+            ? "Phòng thi đã được Quản trị viên đóng từ Trung tâm Giám sát."
+            : "Chủ phòng đã đóng phòng thi đấu. Cảm ơn bạn đã tham gia!";
+        await _roomService.BroadcastRoomTerminationAsync(room, isDisbanded: true, reasonMsg);
 
-        return Ok(new ApiResponse<object>(true, $"Đã cưỡng chế đóng phòng thi PIN {room.PinCode} thành công.", new
+        return Ok(new ApiResponse<object>(true, $"Đã đóng phòng thi PIN {room.PinCode} thành công và giải tán tất cả người chơi.", new
         {
             id = room.Id,
             pinCode = room.PinCode,

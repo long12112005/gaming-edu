@@ -21,6 +21,9 @@ import {
   ArrowRight,
   Shield,
   Layers,
+  Radio,
+  PowerOff,
+  Clock,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Quiz } from "@/types/database";
@@ -159,11 +162,43 @@ function QuizRow({
   );
 }
 
+interface ActiveHostedRoom {
+  id: string;
+  pinCode: string;
+  quizTitle: string;
+  mode: string;
+  gameType?: string;
+  status: string;
+  playerCount: number;
+  createdAt: string;
+}
+
+function getHostManageUrl(room: { id: string; pinCode: string; gameType?: string | null }) {
+  const gt = (room.gameType || "CLASSIC").toUpperCase();
+  if (gt === "NAVAL_WAR") return `/rooms/${room.pinCode}/naval`;
+  if (
+    [
+      "HEX_CONQUEST",
+      "TOWER_DEFENSE",
+      "DRAGON_BOAT",
+      "RUNAWAY_TRAIN",
+      "ARTILLERY_DUEL",
+      "EDU_AMONG_US",
+      "QUIZ_BOMBERMAN",
+    ].includes(gt)
+  ) {
+    return `/rooms/${room.pinCode}/multi-game?game=${encodeURIComponent(gt)}`;
+  }
+  return `/host/${room.id}`;
+}
+
 // ─── Main Dashboard Page ──────────────────────────────────────────────────────
 export default function DashboardPage() {
   const router = useRouter();
   const { user, setUser, isAuthenticated } = useAuthStore();
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [activeRooms, setActiveRooms] = useState<ActiveHostedRoom[]>([]);
+  const [closingRoomId, setClosingRoomId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // User Quota từ API thực tế
@@ -236,9 +271,52 @@ export default function DashboardPage() {
       }
     };
 
+    const fetchActiveHostedRooms = async () => {
+      try {
+        const res = await api.get("/rooms/history/hosted");
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          const openList: ActiveHostedRoom[] = res.data.data
+            .map((r: any) => ({
+              id: r.id || r.roomId || "",
+              pinCode: r.pinCode || "",
+              quizTitle: r.quizTitle || "Phòng thi đấu",
+              mode: r.mode || "HOST_PACED",
+              gameType: r.gameType || "CLASSIC",
+              status: r.status || "FINISHED",
+              playerCount: r.playerCount ?? 0,
+              createdAt: r.createdAt || new Date().toISOString(),
+            }))
+            .filter((r: ActiveHostedRoom) => r.status === "WAITING" || r.status === "PLAYING");
+          setActiveRooms(openList);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
     fetchMyQuizzes();
     fetchUserProfile();
+    fetchActiveHostedRooms();
   }, [isAuthenticated, router, setUser]);
+
+  const handleCloseActiveRoom = async (room: ActiveHostedRoom) => {
+    if (
+      !confirm(
+        `Bạn có chắc chắn muốn ĐÓNG PHÒNG PIN ${room.pinCode} ("${room.quizTitle}")?\nTất cả người chơi trong phòng sẽ nhận thông báo phòng đã đóng ngay lập tức.`
+      )
+    ) {
+      return;
+    }
+    try {
+      setClosingRoomId(room.id);
+      await api.post(`/rooms/${room.id}/close`);
+      setActiveRooms((prev) => prev.filter((r) => r.id !== room.id));
+    } catch (err: any) {
+      alert(err?.response?.data?.message || "Không thể đóng phòng lúc này.");
+    } finally {
+      setClosingRoomId(null);
+    }
+  };
 
   const [createRoomModal, setCreateRoomModal] = useState<{
     isOpen: boolean;
@@ -353,6 +431,76 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {/* ── PHÒNG THI ĐẤU ĐANG MỞ CỦA CHỦ PHÒNG (QUAY LẠI QUẢN LÝ HOẶC ĐÓNG PHÒNG) ── */}
+        {activeRooms.length > 0 && (
+          <div className="bg-white border-2 border-indigo-200 rounded-[28px] p-6 shadow-sm mb-8 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping" />
+                <h2 className="text-lg font-black font-heading text-slate-900">
+                  Phòng Thi Đấu Đang Mở Của Bạn ({activeRooms.length})
+                </h2>
+              </div>
+              <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-200">
+                Có thể quay lại giao diện quản lý hoặc đóng phòng bất cứ lúc nào
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              {activeRooms.map((room) => (
+                <div
+                  key={room.id}
+                  className="p-4 rounded-2xl bg-slate-50 border border-slate-200 hover:border-indigo-300 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white font-mono font-black text-xs">
+                        PIN: {room.pinCode}
+                      </span>
+                      {room.status === "PLAYING" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-extrabold">
+                          <Radio size={11} className="animate-pulse text-emerald-600" />
+                          Đang Thi Đấu
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold">
+                          <Clock size={11} />
+                          Phòng Chờ
+                        </span>
+                      )}
+                      <span className="text-xs font-bold text-slate-500">
+                        • {room.playerCount} thí sinh
+                      </span>
+                    </div>
+                    <div className="font-heading font-extrabold text-slate-900 text-base">
+                      {room.quizTitle}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                    <Link
+                      href={getHostManageUrl(room)}
+                      className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all"
+                    >
+                      <Gamepad2 size={15} />
+                      <span>Quay Lại Quản Lý</span>
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={closingRoomId === room.id}
+                      onClick={() => handleCloseActiveRoom(room)}
+                      className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+                    >
+                      <PowerOff size={14} />
+                      <span>{closingRoomId === room.id ? "Đang đóng..." : "Đóng Phòng"}</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Stats Grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 mb-8">

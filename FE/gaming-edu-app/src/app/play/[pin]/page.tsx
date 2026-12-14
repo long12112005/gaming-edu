@@ -439,7 +439,8 @@ export default function PlayerGameRoom() {
   };
 
   const isPlaying =
-    (isTournamentMode ? isTournamentStarted : gameState === "PLAYING") &&
+    !isRoomClosed &&
+    (isTournamentMode ? (isTournamentStarted && gameState !== "FINISHED") : gameState === "PLAYING") &&
     Boolean(displaySlide) &&
     !viewLobbyWhilePacedFinished;
 
@@ -510,6 +511,13 @@ export default function PlayerGameRoom() {
       }
     }
   }, [isConnected, joinRoom, rejoinRoom, pinCode]);
+
+  // Xóa phiên local khi phòng đã đóng hoặc kết thúc để không tự rejoin vào phòng cũ
+  useEffect(() => {
+    if ((isRoomClosed || gameState === "FINISHED") && typeof window !== "undefined") {
+      localStorage.removeItem(`player_session_${pinCode}`);
+    }
+  }, [isRoomClosed, gameState, pinCode]);
 
   // Lưu playerId khi đã vào phòng để hỗ trợ Rejoin tự động khi rớt mạng
   useEffect(() => {
@@ -1460,11 +1468,11 @@ export default function PlayerGameRoom() {
           )}
         </>
       )}
-      {/* ── Overlay Modal khi Chủ Phòng Đóng Phòng Thi ── */}
+      {/* ── Overlay Modal khi Chủ Phòng hoặc Giám Sát Viên Đóng Phòng Thi ── */}
       {isRoomClosed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-fade-in">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fade-in">
           <div className="bg-white rounded-[36px] border-4 border-teal-200 p-8 max-w-md w-full text-center space-y-4 shadow-2xl animate-scale-up">
-            <div className="w-20 h-20 bg-teal-50 text-teal-700 rounded-3xl mx-auto flex items-center justify-center shadow-inner border-2 border-teal-200">
+            <div className="w-20 h-20 bg-rose-50 text-rose-600 rounded-3xl mx-auto flex items-center justify-center shadow-inner border-2 border-rose-200">
               <LogOut size={36} />
             </div>
             <h3 className="text-2xl font-black text-gray-900 tracking-tight">Phòng Thi Đã Đóng</h3>

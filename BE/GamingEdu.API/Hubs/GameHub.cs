@@ -953,25 +953,23 @@ public class GameHub : Hub
     {
         try
         {
-            var userIdClaim = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (!Guid.TryParse(userIdClaim, out var hostId))
+            var hostId = GetUserId(Context);
+            if (!hostId.HasValue)
             {
                 await SendErrorAsync("Không xác định được chủ phòng.");
                 return;
             }
 
-            await _roomService.CloseRoomAsync(roomId, hostId);
+            await _roomService.CloseRoomAsync(roomId, hostId.Value);
 
-            var pinCode = Context.Items["PinCode"] as string ?? "";
-            var groupName = $"room_{pinCode}";
-
-            await Clients.Group(groupName).SendAsync("RoomClosed", new
+            if (Context.Items["PinCode"] is string pinCode && !string.IsNullOrEmpty(pinCode))
             {
-                RoomId  = roomId,
-                Message = "Chủ phòng đã đóng phòng thi đấu. Cảm ơn bạn đã tham gia!"
-            });
+                RoomSlideIndex.Remove(pinCode);
+                LastSlideTransitionTime.Remove(pinCode);
+                LockedRooms.Remove(pinCode);
+            }
 
-            _logger.LogInformation("Room {RoomId} closed by host {HostId}", roomId, hostId);
+            _logger.LogInformation("Room {RoomId} closed by host {HostId}", roomId, hostId.Value);
         }
         catch (Exception ex)
         {
