@@ -291,9 +291,13 @@ export function useGameHub() {
   // Keep a ref to the connection and roomInfo to avoid closure issues
   const connectionRef = useRef<signalR.HubConnection | null>(null);
   const roomInfoRef = useRef<any>(null);
+  const currentSlideRef = useRef<SlideStartedPayload | null>(null);
   useEffect(() => {
     roomInfoRef.current = roomInfo;
   }, [roomInfo]);
+  useEffect(() => {
+    currentSlideRef.current = currentSlide;
+  }, [currentSlide]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -346,6 +350,11 @@ export function useGameHub() {
     // Khi người chơi gia nhập phòng
     newConnection.on("JoinedRoom", (info: RoomInfoPayload) => {
       setRoomInfo(info);
+      if (info?.status === "PLAYING" && info?.mode !== "ASYNC_TOURNAMENT") {
+        setGameState("PLAYING");
+      } else if (info?.status === "FINISHED") {
+        setGameState("FINISHED");
+      }
     });
 
     // Khi Host gia nhập phòng
@@ -508,12 +517,17 @@ export function useGameHub() {
     });
 
     newConnection.on("AnswerCountUpdated", (data: any) => {
-      setAnswerProgress(data);
-      if (data.totalPlayers > 0 && data.answeredCount >= data.totalPlayers) {
-        setSlideTimeLeft(0);
-      }
-      if (data.distribution) {
-        setDistribution(data.distribution);
+      const viewingSlideId = currentSlideRef.current?.slideId;
+      const isMatchingSlide =
+        !viewingSlideId ||
+        !data?.slideId ||
+        String(viewingSlideId).toLowerCase() === String(data.slideId).toLowerCase();
+
+      if (isMatchingSlide) {
+        setAnswerProgress(data);
+        if (data.distribution) {
+          setDistribution(data.distribution);
+        }
       }
       if (data.battleRoyale) {
         setBattleRoyaleState(data.battleRoyale);

@@ -75,7 +75,7 @@ export default function UniversalQuestionHUD({
     { id: string; leftId: string; rightContent: string; d: string; midX: number; midY: number }[]
   >([]);
 
-  // Reset states khi slideId thay đổi
+  // Reset states khi slideId hoặc thứ tự câu hỏi thay đổi
   useEffect(() => {
     setBlankText("");
     setSelectedQuizId(null);
@@ -83,7 +83,7 @@ export default function UniversalQuestionHUD({
     setSelectedLeft(null);
     setSelectedRight(null);
     setSvgCurves([]);
-  }, [currentSlide?.slideId]);
+  }, [currentSlide?.slideId, (currentSlide as any)?.id, currentSlide?.index]);
 
   // Click particle sparks
   const triggerParticles = (e: React.MouseEvent) => {

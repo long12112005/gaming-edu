@@ -165,8 +165,19 @@ export default function PlayerGameRoom() {
           const qId = rData.quizId;
           if (qId) {
             api.get(`/quizzes/${qId}`).then((qRes) => {
-              if (qRes.data?.success && qRes.data.data?.slides) {
-                setAllQuizSlides(qRes.data.data.slides);
+              const rawSlides = qRes.data?.data?.slides;
+              if (qRes.data?.success && Array.isArray(rawSlides)) {
+                const ordered = [...rawSlides].sort(
+                  (a: any, b: any) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+                );
+                const normalized = ordered.map((s: any, idx: number) => ({
+                  ...s,
+                  slideId: s.slideId || s.id,
+                  id: s.id || s.slideId,
+                  index: idx,
+                  totalSlides: ordered.length,
+                }));
+                setAllQuizSlides(normalized);
               }
             }).catch(console.error);
           }
@@ -180,6 +191,55 @@ export default function PlayerGameRoom() {
       setRoomMode(roomInfo.mode);
     }
   }, [roomInfo?.mode]);
+
+  // Fallback nạp danh sách câu hỏi nếu SignalR JoinedRoom trả về quizId trước API /rooms/pin
+  useEffect(() => {
+    const qId = roomInfo?.quizId || roomDetails?.quizId;
+    if (qId && allQuizSlides.length === 0) {
+      api.get(`/quizzes/${qId}`).then((qRes) => {
+        const rawSlides = qRes.data?.data?.slides;
+        if (qRes.data?.success && Array.isArray(rawSlides) && rawSlides.length > 0) {
+          const ordered = [...rawSlides].sort(
+            (a: any, b: any) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+          );
+          const normalized = ordered.map((s: any, idx: number) => ({
+            ...s,
+            slideId: s.slideId || s.id,
+            id: s.id || s.slideId,
+            index: idx,
+            totalSlides: ordered.length,
+          }));
+          setAllQuizSlides(normalized);
+        }
+      }).catch(() => {});
+    }
+  }, [roomInfo?.quizId, roomDetails?.quizId, allQuizSlides.length]);
+
+  // Khôi phục vị trí câu hỏi cá nhân khi F5 / Rejoin giữa trận
+  const hasRestoredProgressRef = useRef(false);
+  useEffect(() => {
+    if (hasRestoredProgressRef.current || allQuizSlides.length === 0) return;
+    const answeredIds: string[] | undefined = (roomInfo as any)?.answeredSlideIds;
+    if (!Array.isArray(answeredIds)) return;
+
+    hasRestoredProgressRef.current = true;
+    if (typeof (roomInfo as any)?.totalScore === "number") {
+      setPacedScore((roomInfo as any).totalScore);
+    }
+    if (answeredIds.length === 0) return;
+
+    const answeredSet = new Set(answeredIds.map((id) => String(id).toLowerCase()));
+    const nextUnansweredIdx = allQuizSlides.findIndex(
+      (s: any) => !answeredSet.has(String(s.slideId || s.id).toLowerCase())
+    );
+    if (nextUnansweredIdx === -1) {
+      setPacedSlideIndex(allQuizSlides.length - 1);
+      setIsPacedFinished(true);
+    } else if (nextUnansweredIdx > 0) {
+      setPacedSlideIndex(nextUnansweredIdx);
+      setHasAnswered(false);
+    }
+  }, [roomInfo, allQuizSlides]);
 
   // Đồng bộ tên người chơi ban đầu
   useEffect(() => {
@@ -200,8 +260,13 @@ export default function PlayerGameRoom() {
     }
   }, [roomInfo?.playerNickname, playerNicknameInput]);
 
-  const isPacedMode = roomMode === "ASYNC_TOURNAMENT";
-  const displaySlide = (isPacedMode && allQuizSlides.length > 0 ? allQuizSlides[pacedSlideIndex] : currentSlide) || currentSlide;
+  const isTournamentMode = roomMode === "ASYNC_TOURNAMENT";
+  // Sau khi Host bấm Bắt đầu (hoặc ở Giải đấu), mỗi thí sinh tự chuyển câu hỏi độc lập không phải chờ thành viên khác
+  const isSelfPacedSlides = isTournamentMode || allQuizSlides.length > 0;
+  const displaySlide =
+    (isSelfPacedSlides && allQuizSlides.length > 0
+      ? allQuizSlides[pacedSlideIndex]
+      : currentSlide) || currentSlide;
 
   // Hỗ trợ kiểm tra chơi 1 mình (Solo) hoặc Host đang trực tiếp tham chiến
   const currentUserId = useMemo(() => {
@@ -225,7 +290,7 @@ export default function PlayerGameRoom() {
   const isSoloPlay = players.length <= 1 || isHostUser;
 
   const isLastSlide = useMemo(() => {
-    if (isPacedMode) {
+    if (isSelfPacedSlides && allQuizSlides.length > 0) {
       return pacedSlideIndex >= allQuizSlides.length - 1;
     }
     return Boolean(
@@ -233,10 +298,10 @@ export default function PlayerGameRoom() {
       currentSlide?.totalSlides != null &&
       currentSlide.index >= currentSlide.totalSlides - 1
     );
-  }, [isPacedMode, pacedSlideIndex, allQuizSlides.length, currentSlide?.index, currentSlide?.totalSlides]);
+  }, [isSelfPacedSlides, pacedSlideIndex, allQuizSlides.length, currentSlide?.index, currentSlide?.totalSlides]);
 
   const handleAdvanceSlide = () => {
-    if (isPacedMode) {
+    if (isSelfPacedSlides && allQuizSlides.length > 0) {
       handlePacedNext();
     }
   };
@@ -261,7 +326,7 @@ export default function PlayerGameRoom() {
         avatarUrl: p.avatarUrl,
         score: isMe ? pacedScore : 0,
         rank: index + 1,
-        progressRatio: isPacedMode && allQuizSlides.length > 0 ? (pacedSlideIndex / allQuizSlides.length) : 0,
+        progressRatio: isSelfPacedSlides && allQuizSlides.length > 0 ? (pacedSlideIndex / allQuizSlides.length) : 0,
         streak: 0,
         isAnswered: isMe ? hasAnswered : false,
         isJustBoosted: false,
@@ -269,11 +334,13 @@ export default function PlayerGameRoom() {
         isGhost: false,
       };
     });
-  }, [playersProgress, players, roomInfo?.playerId, pacedScore, isPacedMode, allQuizSlides.length, pacedSlideIndex, hasAnswered]);
+  }, [playersProgress, players, roomInfo?.playerId, pacedScore, isSelfPacedSlides, allQuizSlides.length, pacedSlideIndex, hasAnswered]);
 
-  // Bắt đầu timer cá nhân cho từng câu hỏi khi ở chế độ Giải Đấu (Async Tournament)
+  const isMatchActiveForPlayer = isTournamentMode ? isTournamentStarted : gameState === "PLAYING";
+
+  // Bắt đầu đồng hồ cá nhân cho từng câu hỏi của mỗi thí sinh (Phòng Thường & Phòng Giải Đấu)
   useEffect(() => {
-    if (!isPacedMode || !isTournamentStarted || !displaySlide || isPacedFinished || viewLobbyWhilePacedFinished) {
+    if (!isSelfPacedSlides || !isMatchActiveForPlayer || !displaySlide || isPacedFinished || viewLobbyWhilePacedFinished) {
       return;
     }
 
@@ -297,8 +364,8 @@ export default function PlayerGameRoom() {
 
     return () => clearInterval(timer);
   }, [
-    isPacedMode,
-    isTournamentStarted,
+    isSelfPacedSlides,
+    isMatchActiveForPlayer,
     displaySlide?.slideId,
     displaySlide?.id,
     effectiveQuestionTimeLimit,
@@ -338,11 +405,14 @@ export default function PlayerGameRoom() {
   };
 
   const handlePacedNext = () => {
-    // Nếu hết giờ mà chưa trả lời (hasAnswered === false), câu đó tính 0 điểm
+    // Cập nhật điểm tổng chính xác từ server (hoặc cộng dồn điểm câu vừa làm)
     const addPts = (hasAnswered && answerResult && !answerResult.isTournamentLocked)
       ? (answerResult.scoreAwarded ?? 0)
       : 0;
-    const newScore = pacedScore + addPts;
+    const newScore =
+      hasAnswered && typeof answerResult?.totalScore === "number" && !answerResult.isTournamentLocked
+        ? answerResult.totalScore
+        : pacedScore + addPts;
     setPacedScore(newScore);
 
     if (pacedSlideIndex < allQuizSlides.length - 1) {
@@ -369,13 +439,13 @@ export default function PlayerGameRoom() {
   };
 
   const isPlaying =
-    (isPacedMode ? isTournamentStarted : gameState === "PLAYING") &&
+    (isTournamentMode ? isTournamentStarted : gameState === "PLAYING") &&
     Boolean(displaySlide) &&
     !viewLobbyWhilePacedFinished;
 
-  const activeSlideTimeLeft = isPacedMode ? slideTimeRemaining : slideTimeLeft;
+  const activeSlideTimeLeft = isSelfPacedSlides ? slideTimeRemaining : slideTimeLeft;
   const isSlideTimeUp = activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0;
-  const currentSlideKey = isPacedMode
+  const currentSlideKey = isSelfPacedSlides
     ? `paced-${pacedSlideIndex}-${displaySlide?.slideId || displaySlide?.id || ""}`
     : `sync-${displaySlide?.index ?? ""}-${displaySlide?.slideId || displaySlide?.id || ""}`;
 
@@ -384,16 +454,29 @@ export default function PlayerGameRoom() {
     handleAdvanceSlideRef.current = handleAdvanceSlide;
   }, [handleAdvanceSlide]);
 
-  // Tự động chuyển sang câu hỏi tiếp theo khi hết thời gian trả lời (chỉ áp dụng cho chế độ tự luyện / Giải đấu cá nhân)
+  // Tự động chuyển NGAY sang câu tiếp theo sau khi thí sinh trả lời xong (không phải đợi thành viên khác hay hết giờ)
   useEffect(() => {
-    if (!isPacedMode || !isPlaying || !isSlideTimeUp || isPacedFinished) return;
+    if (!isSelfPacedSlides || !isPlaying || !hasAnswered || isPacedFinished) return;
+    if (!answerResult && !answerRejected) return;
+
+    const delayMs = answerResult?.isCorrect ? 850 : 1150;
+    const timer = setTimeout(() => {
+      handleAdvanceSlideRef.current();
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [isSelfPacedSlides, isPlaying, hasAnswered, answerResult, answerRejected, isPacedFinished, currentSlideKey]);
+
+  // Tự động chuyển sang câu hỏi tiếp theo khi hết thời gian trả lời của câu hiện tại
+  useEffect(() => {
+    if (!isSelfPacedSlides || !isPlaying || !isSlideTimeUp || hasAnswered || isPacedFinished) return;
 
     const timer = setTimeout(() => {
       handleAdvanceSlideRef.current();
-    }, 1500);
+    }, 1200);
 
     return () => clearTimeout(timer);
-  }, [isPacedMode, isPlaying, isSlideTimeUp, isPacedFinished, currentSlideKey]);
+  }, [isSelfPacedSlides, isPlaying, isSlideTimeUp, hasAnswered, isPacedFinished, currentSlideKey]);
 
   // Tự động kết nối hoặc khôi phục phiên (Rejoin)
   useEffect(() => {
@@ -495,15 +578,12 @@ export default function PlayerGameRoom() {
     const targetSlide = displaySlide;
     const targetSlideId = targetSlide?.slideId || targetSlide?.id;
     if (hasAnswered || !targetSlide || !targetSlideId) return;
-    if (isPacedMode && slideTimeRemaining === 0) return;
-    if (!isPacedMode && (!slideTimeLeft || slideTimeLeft === 0)) return;
+    if (activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0) return;
 
     setHasAnswered(true);
     setSelectedQuizOptionId(optionId);
-    const timeLimit = isPacedMode ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
-    const elapsedMs = isPacedMode
-      ? Math.max(0, (effectiveQuestionTimeLimit - (slideTimeRemaining || 0)) * 1000)
-      : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+    const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+    const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
     hubSubmitAnswer(targetSlideId, {
       answerData: optionId,
       responseTimeMs: elapsedMs,
@@ -516,14 +596,11 @@ export default function PlayerGameRoom() {
     const targetSlide = displaySlide;
     const targetSlideId = targetSlide?.slideId || targetSlide?.id;
     if (!blankAnswer.trim() || hasAnswered || !targetSlide || !targetSlideId) return;
-    if (isPacedMode && slideTimeRemaining === 0) return;
-    if (!isPacedMode && (!slideTimeLeft || slideTimeLeft === 0)) return;
+    if (activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0) return;
 
     setHasAnswered(true);
-    const timeLimit = isPacedMode ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
-    const elapsedMs = isPacedMode
-      ? Math.max(0, (effectiveQuestionTimeLimit - (slideTimeRemaining || 0)) * 1000)
-      : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+    const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+    const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
     hubSubmitAnswer(targetSlideId, {
       answerData: blankAnswer.trim(),
       responseTimeMs: elapsedMs,
@@ -536,14 +613,11 @@ export default function PlayerGameRoom() {
     const targetSlide = displaySlide;
     const targetSlideId = targetSlide?.slideId || targetSlide?.id;
     if (!wordCloudAnswer.trim() || hasAnswered || !targetSlide || !targetSlideId) return;
-    if (isPacedMode && slideTimeRemaining === 0) return;
-    if (!isPacedMode && (!slideTimeLeft || slideTimeLeft === 0)) return;
+    if (activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0) return;
 
     setHasAnswered(true);
-    const timeLimit = isPacedMode ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
-    const elapsedMs = isPacedMode
-      ? Math.max(0, (effectiveQuestionTimeLimit - (slideTimeRemaining || 0)) * 1000)
-      : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+    const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+    const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
     hubSubmitAnswer(targetSlideId, {
       answerData: wordCloudAnswer.trim(),
       responseTimeMs: elapsedMs,
@@ -553,8 +627,7 @@ export default function PlayerGameRoom() {
   // Logic ghép cặp cho MATCHING
   const handleSelectMatching = (side: "left" | "right", value: string) => {
     if (hasAnswered) return;
-    if (isPacedMode && slideTimeRemaining === 0) return;
-    if (!isPacedMode && (!slideTimeLeft || slideTimeLeft === 0)) return;
+    if (activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0) return;
 
     if (side === "left") {
       if (matchingPairs[value]) {
@@ -599,14 +672,11 @@ export default function PlayerGameRoom() {
     const targetSlide = displaySlide;
     const targetSlideId = targetSlide?.slideId || targetSlide?.id;
     if (hasAnswered || !targetSlide || !targetSlideId) return;
-    if (isPacedMode && slideTimeRemaining === 0) return;
-    if (!isPacedMode && (!slideTimeLeft || slideTimeLeft === 0)) return;
+    if (activeSlideTimeLeft !== null && activeSlideTimeLeft <= 0) return;
 
     setHasAnswered(true);
-    const timeLimit = isPacedMode ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
-    const elapsedMs = isPacedMode
-      ? Math.max(0, (effectiveQuestionTimeLimit - (slideTimeRemaining || 0)) * 1000)
-      : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+    const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+    const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
 
     const payloadPairs = Object.entries(matchingPairs).map(([leftId, rightContent]) => ({
       leftId,
@@ -774,7 +844,7 @@ export default function PlayerGameRoom() {
             TOURNAMENT MODE LOBBY (ASYNC TOURNAMENT)
             Người chơi nhập tên, bấm Bắt đầu để chơi hoặc Thoát phòng
         ════════════════════════════════════════════════════════════ */}
-        {isPacedMode && !isPlaying && !isPacedFinished && (
+        {isTournamentMode && !isPlaying && !isPacedFinished && (
           isTournamentEnded ? (
             <div className="flex-1 flex flex-col items-center justify-center animate-fade-in-up py-8 max-w-lg mx-auto w-full text-center">
               <div className="w-20 h-20 bg-amber-100 border-2 border-amber-300 rounded-[28px] flex items-center justify-center text-amber-700 mb-5 shadow-sm">
@@ -913,7 +983,7 @@ export default function PlayerGameRoom() {
         {/* ════════════════════════════════════════════════════════════
             WAITING STATE CHO PHÒNG THƯỜNG (CHỜ HOST BẮT ĐẦU)
         ════════════════════════════════════════════════════════════ */}
-        {!isPacedMode && (gameState === "WAITING" || (gameState === "PLAYING" && isPacedFinished && viewLobbyWhilePacedFinished)) && (
+        {!isTournamentMode && (gameState === "WAITING" || (gameState === "PLAYING" && isPacedFinished && viewLobbyWhilePacedFinished)) && (
           <div className="flex-1 flex flex-col items-center justify-center animate-fade-in-up py-4 space-y-6">
             {isPacedFinished && (
               <div className="w-full max-w-xl bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-300 rounded-[24px] p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
@@ -1057,7 +1127,7 @@ export default function PlayerGameRoom() {
         {/* ════════════════════════════════════════════════════════════
             PLAYING STATE (CÂU HỎI & TRẢ LỜI CHUẨN HOẶC HOÀN THÀNH TỰ LUYỆN)
         ════════════════════════════════════════════════════════════ */}
-        {isPacedFinished && !viewLobbyWhilePacedFinished ? (
+        {isPacedFinished && gameState !== "FINISHED" && !viewLobbyWhilePacedFinished ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center animate-fade-in-up py-8">
             <div className="w-24 h-24 bg-gradient-to-tr from-amber-400 to-yellow-500 rounded-[30px] border-4 border-amber-600 shadow-xl flex items-center justify-center mx-auto mb-6">
               <Trophy size={48} className="text-white" />
@@ -1068,10 +1138,52 @@ export default function PlayerGameRoom() {
             <p className="text-base font-bold text-gray-600 mb-6 max-w-md">
               Đã nộp toàn bộ {allQuizSlides.length} câu hỏi. Tiến độ và điểm số của bạn đã được cập nhật trực tiếp lên hệ thống phòng!
             </p>
-            <div className="bg-white/90 border-4 border-teal-200 p-6 rounded-[28px] shadow-md max-w-sm w-full mb-8">
+            <div className="bg-white/90 border-4 border-teal-200 p-6 rounded-[28px] shadow-md max-w-sm w-full mb-6">
               <div className="text-xs font-black uppercase text-teal-800/70 mb-1">Tổng điểm đạt được</div>
-              <div className="text-4xl font-black text-teal-700">{pacedScore} đ</div>
+              <div className="text-4xl font-black text-teal-700">
+                {(effectiveArenaPlayers.find((p) => p.playerId === roomInfo?.playerId)?.score ?? pacedScore).toLocaleString("vi-VN")} đ
+              </div>
             </div>
+
+            {!isTournamentMode && effectiveArenaPlayers.length > 0 && (
+              <div className="bg-white/90 border-2 border-slate-200 p-5 rounded-[24px] shadow-sm max-w-md w-full mb-6 text-left">
+                <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-100">
+                  <span className="text-xs font-black uppercase text-slate-700 flex items-center gap-1.5">
+                    <Trophy size={15} className="text-amber-500" /> Bảng Xếp Hạng Trực Tiếp
+                  </span>
+                  <span className="text-[11px] font-bold text-teal-700 animate-pulse">
+                    Đang chờ các thành viên khác...
+                  </span>
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {[...effectiveArenaPlayers]
+                    .filter((p) => !p.isGhost)
+                    .sort((a, b) => (b.score || 0) - (a.score || 0))
+                    .map((p, idx) => (
+                      <div
+                        key={p.playerId}
+                        className={`flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-bold ${
+                          p.playerId === roomInfo?.playerId
+                            ? "bg-teal-50 border-teal-300 text-teal-950"
+                            : "bg-slate-50 border-slate-200 text-slate-800"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <span className="font-black text-amber-600">#{idx + 1}</span>
+                          <span className="truncate">{p.nickname}</span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            ({Math.round((p.progressRatio || 0) * 100)}%)
+                          </span>
+                        </div>
+                        <span className="font-black font-mono text-teal-700">
+                          {(p.score || 0).toLocaleString("vi-VN")} đ
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row items-center gap-4 w-full max-w-md justify-center">
               <ActionButton
                 onClick={() => setViewLobbyWhilePacedFinished(true)}
@@ -1095,7 +1207,7 @@ export default function PlayerGameRoom() {
               players={effectiveArenaPlayers}
               currentUserId={roomInfo?.playerId || (roomInfo as any)?.roomPlayerId}
               currentSlide={displaySlide}
-              slideTimeLeft={isPacedMode ? slideTimeRemaining : slideTimeLeft}
+              slideTimeLeft={activeSlideTimeLeft}
               hasAnswered={hasAnswered}
               answerResult={answerResult}
               onSubmitQuiz={(optionId) => submitQuizChoice(optionId)}
@@ -1105,8 +1217,8 @@ export default function PlayerGameRoom() {
                 const targetSlideId = targetSlide?.slideId || targetSlide?.id;
                 if (!answer.trim() || hasAnswered || isSlideTimeUp || !targetSlide || !targetSlideId) return;
                 setHasAnswered(true);
-                const timeLimit = targetSlide.timeLimit || 30;
-                const elapsedMs = isPacedMode ? 1500 : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+                const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+                const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
                 hubSubmitAnswer(targetSlideId, {
                   answerData: answer.trim(),
                   responseTimeMs: elapsedMs,
@@ -1117,8 +1229,8 @@ export default function PlayerGameRoom() {
                 const targetSlideId = targetSlide?.slideId || targetSlide?.id;
                 if (hasAnswered || isSlideTimeUp || !targetSlide || !targetSlideId) return;
                 setHasAnswered(true);
-                const timeLimit = targetSlide.timeLimit || 30;
-                const elapsedMs = isPacedMode ? 1500 : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+                const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+                const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
                 hubSubmitAnswer(targetSlideId, {
                   answerData: JSON.stringify(pairs),
                   responseTimeMs: elapsedMs,
@@ -1129,15 +1241,15 @@ export default function PlayerGameRoom() {
                 const targetSlideId = targetSlide?.slideId || targetSlide?.id;
                 if (!word.trim() || hasAnswered || isSlideTimeUp || !targetSlide || !targetSlideId) return;
                 setHasAnswered(true);
-                const timeLimit = targetSlide.timeLimit || 30;
-                const elapsedMs = isPacedMode ? 1500 : Math.max(0, (timeLimit - (slideTimeLeft || 0)) * 1000);
+                const timeLimit = isSelfPacedSlides ? effectiveQuestionTimeLimit : (targetSlide.timeLimit || 30);
+                const elapsedMs = Math.max(0, (timeLimit - (activeSlideTimeLeft || 0)) * 1000);
                 hubSubmitAnswer(targetSlideId, {
                   answerData: word.trim(),
                   responseTimeMs: elapsedMs,
                 });
               }}
-              isPacedMode={isPacedMode}
-              onPacedNext={isPacedMode ? handleAdvanceSlide : undefined}
+              isPacedMode={isSelfPacedSlides}
+              onPacedNext={isSelfPacedSlides ? handleAdvanceSlide : undefined}
               isLastQuestion={isLastSlide}
               pinCode={pinCode}
               playerNickname={roomInfo?.playerNickname || "Bạn"}

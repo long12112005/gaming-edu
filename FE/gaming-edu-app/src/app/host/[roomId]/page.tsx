@@ -253,6 +253,8 @@ export default function HostLobbyPage() {
     countdown,
     slideTimeLeft,
     leaderboard,
+    answerProgress,
+    distribution,
     wordCloudData,
     playerProgress,
     readyPlayers,
@@ -480,78 +482,7 @@ export default function HostLobbyPage() {
     setHostDashboardSelectedOptId(null);
   }, [currentSlide?.slideId, currentSlide?.index]);
 
-  // ── Tự Động Chuyển Câu Hỏi (Phòng Thường: Xong câu hoặc hết giờ sẽ tự động chuyển câu khác) ──
-  const isHostSlideFinished = useMemo(() => {
-    if (gameState !== "PLAYING" || !currentSlide || roomMode === "ASYNC_TOURNAMENT") {
-      return false;
-    }
-    const hasPlayers = players.length > 0;
-    const allAnswered =
-      hasPlayers &&
-      effectiveArenaPlayers.length > 0 &&
-      effectiveArenaPlayers.every((p) => p.isAnswered);
-    const soloHostAnswered =
-      !hasPlayers &&
-      Boolean(currentSlide.slideId && hostAnsweredSlideId === currentSlide.slideId);
-    const isTimeUp = slideTimeLeft !== null && slideTimeLeft <= 0;
-    return isTimeUp || allAnswered || soloHostAnswered;
-  }, [gameState, currentSlide, roomMode, players.length, effectiveArenaPlayers, slideTimeLeft, hostAnsweredSlideId]);
-
-  useEffect(() => {
-    // Chỉ áp dụng khi đang chơi và có câu hỏi hiện tại (cho Phòng Thường / HOST_PACED)
-    if (gameState !== "PLAYING" || !currentSlide || roomMode === "ASYNC_TOURNAMENT" || !isHostSlideFinished) {
-      setAutoAdvanceCountdown(null);
-      return;
-    }
-
-    const currentSlideId = currentSlide.slideId;
-    if (autoAdvanceSlideIdRef.current === currentSlideId) {
-      return;
-    }
-
-    autoAdvanceSlideIdRef.current = currentSlideId;
-    setAutoAdvanceCountdown(2);
-
-    let count = 2;
-    const timer = setInterval(() => {
-      count -= 1;
-      if (count > 0) {
-        setAutoAdvanceCountdown(count);
-      } else {
-        clearInterval(timer);
-        setAutoAdvanceCountdown(null);
-
-        const isLastQuestion =
-          Boolean(currentSlide.totalSlides && currentSlide.index + 1 >= currentSlide.totalSlides) ||
-          Boolean(slideCount !== null && currentSlide.index + 1 >= slideCount);
-
-        if (isLastQuestion) {
-          api.post(`/rooms/${roomId}/finish`).catch(() => {});
-          hubEndGame(roomId);
-        } else {
-          hubNextSlide(roomId);
-        }
-      }
-    }, 1000);
-
-    return () => {
-      clearInterval(timer);
-      if (autoAdvanceSlideIdRef.current === currentSlideId) {
-        autoAdvanceSlideIdRef.current = null;
-      }
-    };
-  }, [
-    gameState,
-    currentSlide?.slideId,
-    currentSlide?.index,
-    currentSlide?.totalSlides,
-    isHostSlideFinished,
-    roomMode,
-    roomId,
-    slideCount,
-    hubNextSlide,
-    hubEndGame,
-  ]);
+  // Chủ phòng giữ quyền điều khiển xem câu hỏi thủ công (KHÔNG tự động nhảy câu khi thành viên trả lời xong)
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const startGame = async () => {
@@ -727,9 +658,13 @@ export default function HostLobbyPage() {
           players={effectiveArenaPlayers}
           currentSlide={currentSlide}
           slideTimeLeft={slideTimeLeft}
-          answeredCount={effectiveArenaPlayers.filter((p) => p.isAnswered).length}
+          answeredCount={
+            distribution?.totalAnswers ??
+            answerProgress?.answeredCount ??
+            effectiveArenaPlayers.filter((p) => p.isAnswered).length
+          }
           totalPlayersCount={players.length}
-          autoAdvanceSecondsLeft={autoAdvanceCountdown}
+          autoAdvanceSecondsLeft={null}
           onNextSlide={nextSlide}
           onJumpToSlide={jumpToSlide}
           quizSlides={quizSlides}
@@ -864,7 +799,7 @@ export default function HostLobbyPage() {
                 }`}>
                   {roomMode === "ASYNC_TOURNAMENT"
                     ? "⚡ Phòng Giải Đấu"
-                    : "🔴 Phòng Thường (Tự Động Chuyển Câu)"}
+                    : "🔴 Phòng Thường (Đua Tốc Độ Trực Tiếp)"}
                 </span>
                 {roomInfo?.isLocked && (
                   <span className="text-xs font-black bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full border border-rose-300 flex items-center gap-1">
@@ -878,7 +813,7 @@ export default function HostLobbyPage() {
                 {(gameState === "PLAYING" || gameState === "LEADERBOARD") &&
                   (roomMode === "ASYNC_TOURNAMENT"
                     ? "Giải đấu đang diễn ra sôi nổi"
-                    : `Câu ${currentSlide?.index !== undefined ? currentSlide.index + 1 : "?"} đang diễn ra (tự động chuyển câu)`)}
+                    : `Đang xem Câu ${currentSlide?.index !== undefined ? currentSlide.index + 1 : "?"} • Thí sinh tự chuyển câu theo tốc độ cá nhân`)}
                 {gameState === "FINISHED" && "Trò chơi đã kết thúc"}
               </div>
             </div>
@@ -1440,35 +1375,24 @@ export default function HostLobbyPage() {
                     </select>
                     <button
                       type="button"
+                      disabled={
+                        (currentSlide?.index ?? 0) + 1 >=
+                        (currentSlide?.totalSlides || slideCount || quizSlides.length || 1)
+                      }
                       onClick={() => {
-                        const total =
-                          currentSlide?.totalSlides ||
-                          slideCount ||
-                          quizSlides.length ||
-                          1;
-                        if ((currentSlide?.index ?? 0) + 1 >= total) {
-                          endGame();
-                        } else {
-                          nextSlide();
-                        }
+                        jumpToSlide((currentSlide?.index ?? 0) + 1);
                       }}
-                      className="px-4 py-2 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-900 text-sm shadow-sm flex items-center gap-1 cursor-pointer transition-all"
+                      className="px-4 py-2 rounded-2xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-900 text-sm shadow-sm flex items-center gap-1 cursor-pointer transition-all"
                     >
                       <span>Câu Tiếp</span>
                       <ChevronRight size={16} />
                     </button>
                   </div>
 
-                  {/* Đồng hồ đếm ngược to rõ */}
-                  <div
-                    className={`flex items-center gap-2 font-black px-6 py-2.5 rounded-2xl border-4 text-2xl transition-all shadow-md ${
-                      slideTimeLeft !== null && slideTimeLeft <= 5
-                        ? "bg-rose-500 text-white border-rose-700 animate-pulse"
-                        : "bg-teal-50 text-teal-800 border-teal-200"
-                    }`}
-                  >
-                    <Clock size={26} className="stroke-[2.5]" />
-                    <span>{slideTimeLeft ?? currentSlide.timeLimit}s</span>
+                  {/* Thời lượng mỗi câu hỏi */}
+                  <div className="flex items-center gap-2 font-black px-6 py-2.5 rounded-2xl border-4 text-xl transition-all shadow-md bg-teal-50 text-teal-800 border-teal-200">
+                    <Clock size={24} className="stroke-[2.5]" />
+                    <span>{currentSlide.timeLimit || 30}s / câu</span>
                   </div>
                 </div>
 

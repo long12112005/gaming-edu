@@ -158,6 +158,9 @@ export default function MultiplayerArenaLayout({
     const totalSlidesCount =
       currentSlide?.totalSlides || (quizSlides.length > 0 ? quizSlides.length : 1);
     const isLastHostSlide = currentIdx + 1 >= totalSlidesCount;
+    const finishedPlayersCount = players.filter(
+      (p) => !p.isGhost && (p.progressRatio || 0) >= 0.999
+    ).length;
 
     const fullOptions: any[] = fullHostSlide?.options || [];
     const isHostQuizAnswered = hostSelectedOptId !== null;
@@ -247,7 +250,7 @@ export default function MultiplayerArenaLayout({
                 )}
               </div>
               <p className="text-[10px] sm:text-[11px] font-mono text-indigo-300">
-                {players.length} THÍ SINH ĐANG THI ĐẤU • CHỦ PHÒNG ĐIỀU KHIỂN TRỰC TIẾP
+                {players.length} THÍ SINH • {finishedPlayersCount}/{players.length} ĐÃ HOÀN THÀNH BÀI THI
               </p>
             </div>
           </div>
@@ -305,40 +308,31 @@ export default function MultiplayerArenaLayout({
                 </div>
               )}
 
-              {(onNextSlide || onEndGame) && (
+              {(onNextSlide || onJumpToSlide) && (
                 <button
                   type="button"
+                  disabled={isLastHostSlide}
                   onClick={() => {
-                    if (isLastHostSlide) {
-                      onEndGame?.();
-                    } else if (onJumpToSlide) {
+                    if (onJumpToSlide) {
                       onJumpToSlide(currentIdx + 1);
                     } else {
                       onNextSlide?.();
                     }
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-heading font-black text-xs flex items-center gap-1 cursor-pointer transition-all shadow-xs"
-                  title={isLastHostSlide ? "Kết thúc bài thi" : "Chuyển sang câu tiếp theo"}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-35 disabled:cursor-not-allowed text-white font-heading font-black text-xs flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                  title="Xem câu tiếp theo"
                 >
-                  <span className="hidden sm:inline">{isLastHostSlide ? "Tổng Kết" : "Câu Tiếp"}</span>
+                  <span className="hidden sm:inline">Câu Tiếp</span>
                   <ChevronRight size={14} />
                 </button>
               )}
             </div>
 
-            {/* Timer */}
-            {slideTimeLeft !== null && (
-              <div
-                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl font-heading font-black text-xs sm:text-sm border ${
-                  slideTimeLeft <= 5
-                    ? "bg-rose-500/20 border-rose-400/50 text-rose-300 animate-pulse"
-                    : "bg-white/10 border-white/20 text-white"
-                }`}
-              >
-                <Clock size={14} />
-                <span>{slideTimeLeft}s</span>
-              </div>
-            )}
+            {/* Thời gian giới hạn mỗi câu */}
+            <div className="flex items-center gap-1 px-3 py-1.5 rounded-xl font-heading font-black text-xs sm:text-sm border bg-white/10 border-white/20 text-white">
+              <Clock size={14} />
+              <span>{currentSlide?.timeLimit || 30}s/câu</span>
+            </div>
 
             {/* Biểu đồ phân bổ đáp án Button */}
             {onOpenDistributionModal && (

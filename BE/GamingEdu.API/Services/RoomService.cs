@@ -36,6 +36,7 @@ public interface IRoomService
     Task<SlideDistributionDto> GetSlideAnswerDistributionAsync(Guid roomId, Guid slideId);
     Task<PlayerRejoinDataDto?> RejoinRoomPlayerAsync(string pinCode, Guid? playerId, string? nickname, Guid? userId = null);
     Task<PlayerResponse?> GetPlayerResponseAsync(Guid roomPlayerId, Guid slideId);
+    Task<List<Guid>> GetPlayerAnsweredSlideIdsAsync(Guid roomPlayerId);
     Task<int> GetPlayerHpAsync(Guid roomId, Guid roomPlayerId);
     Task SetPlayerHpAsync(Guid roomId, Guid roomPlayerId, int hp);
     Task<BattleRoyaleStateDto> GetBattleRoyaleStateAsync(Guid roomId);
@@ -842,6 +843,16 @@ public class RoomService : IRoomService
     {
         return await _db.PlayerResponses
             .FirstOrDefaultAsync(pr => pr.RoomPlayerId == roomPlayerId && pr.SlideId == slideId);
+    }
+
+    public async Task<List<Guid>> GetPlayerAnsweredSlideIdsAsync(Guid roomPlayerId)
+    {
+        return await _db.PlayerResponses
+            .AsNoTracking()
+            .Where(pr => pr.RoomPlayerId == roomPlayerId)
+            .Select(pr => pr.SlideId)
+            .Distinct()
+            .ToListAsync();
     }
 
     // ── FINISH ROOM (PODIUM) ───────────────────────────────────────────
@@ -2143,6 +2154,17 @@ public class RoomService : IRoomService
             .ThenBy(p => p.JoinedAt)
             .ToListAsync();
 
+        var answeredCountsByPlayer = await _db.PlayerResponses
+            .AsNoTracking()
+            .Where(pr => pr.RoomPlayer.RoomId == roomId)
+            .GroupBy(pr => pr.RoomPlayerId)
+            .Select(g => new
+            {
+                PlayerId = g.Key,
+                Count = g.Select(x => x.SlideId).Distinct().Count()
+            })
+            .ToDictionaryAsync(x => x.PlayerId, x => x.Count);
+
         HashSet<Guid> answeredPlayerIds = [];
         if (currentSlideId.HasValue)
         {
@@ -2159,21 +2181,22 @@ public class RoomService : IRoomService
         {
             var p = players[i];
             int rank = i + 1;
-            bool isAnswered = answeredPlayerIds.Contains(p.Id);
+            int playerAnsweredCount = answeredCountsByPlayer.GetValueOrDefault(p.Id, 0);
+            bool isAnswered = currentSlideId.HasValue
+                ? answeredPlayerIds.Contains(p.Id)
+                : playerAnsweredCount >= totalSlides;
             bool isBoosted = boostedPlayerId.HasValue && p.Id == boostedPlayerId.Value && boostedScore > 0;
 
             var streakRaw = await _cacheStore.GetStringAsync($"streak:{p.Id}");
             int.TryParse(streakRaw, out int streak);
 
-            // ProgressRatio: 0.0 -> 1.0 (toàn chặng trên minimap)
-            double baseSlideRatio = (double)currentSlideIndex / totalSlides;
-            if (isAnswered)
-            {
-                baseSlideRatio = (double)(currentSlideIndex + 1) / totalSlides;
-            }
+            // ProgressRatio: 0.0 -> 1.0 tính theo số câu thực tế từng người chơi đã hoàn thành (đua độc lập)
+            double baseSlideRatio = Math.Min(1.0, (double)playerAnsweredCount / totalSlides);
 
             int topScore = players.Count > 0 ? Math.Max(1, players[0].TotalScore) : 1;
-            double scoreBonusRatio = ((double)p.TotalScore / (topScore * 1.5)) * (0.35 / totalSlides);
+            double scoreBonusRatio = playerAnsweredCount >= totalSlides
+                ? 0.0
+                : ((double)p.TotalScore / (topScore * 1.5)) * (0.25 / totalSlides);
             double progressRatio = Math.Min(1.0, Math.Max(0.0, Math.Round(baseSlideRatio + scoreBonusRatio, 3)));
 
             result.Add(new PlayerArenaProgressDto(
