@@ -378,8 +378,9 @@ export default function GroupsPage() {
         try {
           await api.delete(`/groups/${group.id}`);
           setSelectedGroup(null);
-          await fetchGroups();
           setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
+          setSuccessMsg(`Đã xóa và giải tán nhóm "${group.name}" thành công!`);
+          await fetchGroups();
         } catch (err: unknown) {
           const errorObj = err as { response?: { data?: { message?: string } } };
           alert(errorObj.response?.data?.message || "Không thể giải tán nhóm.");

@@ -96,8 +96,12 @@ public class GroupService : IGroupService
         var user = await _db.Users.FindAsync(userId);
         
         // Push notification cho Chủ phòng
-        await _hubContext.Clients.Group($"user_{group.HostId}").SendAsync("NotificationReceived", 
-            new { Message = $"{user?.Nickname} đã xin gia nhập nhóm {group.Name}.", Type = "JOIN_REQUEST" });
+        try
+        {
+            await _hubContext.Clients.Group($"user_{group.HostId}").SendAsync("NotificationReceived",
+                new { Message = $"{user?.Nickname} đã xin gia nhập nhóm {group.Name}.", Type = "JOIN_REQUEST" });
+        }
+        catch { }
     }
 
     // 2.3 Phê duyệt thành viên
@@ -114,8 +118,12 @@ public class GroupService : IGroupService
 
         // Push notification cho Người chơi
         string resultMsg = isApproved ? $"Yêu cầu gia nhập nhóm {group.Name} đã được CHẤP THUẬN." : $"Yêu cầu gia nhập nhóm {group.Name} đã bị TỪ CHỐI.";
-        await _hubContext.Clients.Group($"user_{member.UserId}").SendAsync("NotificationReceived", 
-            new { Message = resultMsg, Type = "JOIN_RESULT" });
+        try
+        {
+            await _hubContext.Clients.Group($"user_{member.UserId}").SendAsync("NotificationReceived",
+                new { Message = resultMsg, Type = "JOIN_RESULT" });
+        }
+        catch { }
     }
 
     // 2.4 Quản lý - Xóa thành viên
@@ -127,32 +135,53 @@ public class GroupService : IGroupService
         var member = await _db.GroupMembers.FirstOrDefaultAsync(gm => gm.Id == memberId && gm.GroupId == groupId)
             ?? throw new KeyNotFoundException("Không tìm thấy thành viên.");
 
-        _db.GroupMembers.Remove(member); // Hoặc đổi status = BANNED/KICKED
+        _db.GroupMembers.Remove(member);
         await _db.SaveChangesAsync();
 
-        await _hubContext.Clients.Group($"user_{member.UserId}").SendAsync("NotificationReceived", 
-            new { Message = $"Bạn đã bị quản trị viên xóa khỏi nhóm {group.Name}.", Type = "MEMBER_KICKED" });
+        try
+        {
+            await _hubContext.Clients.Group($"user_{member.UserId}").SendAsync("NotificationReceived",
+                new { Message = $"Bạn đã bị quản trị viên xóa khỏi nhóm {group.Name}.", Type = "MEMBER_KICKED" });
+        }
+        catch { }
     }
 
-    // 2.4 Quản lý - Giải tán nhóm
+    // 2.4 Quản lý - Giải tán nhóm (Xóa vĩnh viễn nhóm và toàn bộ thành viên liên kết)
     public async Task DisbandGroupAsync(Guid hostId, Guid groupId)
     {
-        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == groupId)
+        var group = await _db.Groups
+            .Include(g => g.Members)
+            .FirstOrDefaultAsync(g => g.Id == groupId)
             ?? throw new KeyNotFoundException("Không tìm thấy nhóm.");
-        if (group.HostId != hostId) throw new UnauthorizedAccessException("Bạn không có quyền quản lý nhóm này.");
 
-        group.Status = "DISBANDED";
-        group.GroupCode = "DISB_" + group.GroupCode; // Vô hiệu hóa mã code
-        group.UpdatedAt = DateTime.UtcNow;
+        var caller = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == hostId);
+        bool isAdmin = caller?.IsAdmin == true;
+        if (group.HostId != hostId && !isAdmin)
+            throw new UnauthorizedAccessException("Bạn không có quyền quản lý nhóm này.");
 
-        var memberUserIds = group.Members.Where(m => m.Status == "ACTIVE").Select(m => m.UserId).ToList();
+        var groupName = group.Name;
+        var memberUserIds = group.Members
+            .Where(m => m.Status == "ACTIVE")
+            .Select(m => m.UserId)
+            .Distinct()
+            .ToList();
+
+        if (group.Members.Count > 0)
+        {
+            _db.GroupMembers.RemoveRange(group.Members);
+        }
+        _db.Groups.Remove(group);
 
         await _db.SaveChangesAsync();
 
         foreach (var uId in memberUserIds)
         {
-            await _hubContext.Clients.Group($"user_{uId}").SendAsync("NotificationReceived", 
-                new { Message = $"Nhóm {group.Name} đã bị chủ phòng giải tán.", Type = "GROUP_DISBANDED" });
+            try
+            {
+                await _hubContext.Clients.Group($"user_{uId}").SendAsync("NotificationReceived",
+                    new { Message = $"Nhóm {groupName} đã bị chủ phòng giải tán.", Type = "GROUP_DISBANDED" });
+            }
+            catch { }
         }
     }
 
@@ -204,11 +233,15 @@ public class GroupService : IGroupService
         await _db.SaveChangesAsync();
 
         var user = await _db.Users.FindAsync(userId);
-        await _hubContext.Clients.Group($"user_{group.HostId}").SendAsync("NotificationReceived", new
+        try
         {
-            Message = $"{user?.Nickname ?? "Một thành viên"} đã rời khỏi nhóm {group.Name}.",
-            Type = "MEMBER_LEFT"
-        });
+            await _hubContext.Clients.Group($"user_{group.HostId}").SendAsync("NotificationReceived", new
+            {
+                Message = $"{user?.Nickname ?? "Một thành viên"} đã rời khỏi nhóm {group.Name}.",
+                Type = "MEMBER_LEFT"
+            });
+        }
+        catch { }
     }
 
     // 2.6 Chỉnh sửa thông tin nhóm (Tên & Mô tả)

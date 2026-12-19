@@ -18,7 +18,11 @@ public class GroupsController : ControllerBase
         _groupService = groupService;
     }
 
-    private Guid GetCurrentUserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private Guid GetCurrentUserId()
+    {
+        var raw = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return Guid.Parse(raw!);
+    }
 
     [HttpGet]
     public async Task<IActionResult> GetMyGroups()
@@ -128,11 +132,19 @@ public class GroupsController : ControllerBase
         try
         {
             await _groupService.DisbandGroupAsync(GetCurrentUserId(), groupId);
-            return Ok(new ApiResponse<string>(true, "Nhóm đã bị giải tán.", null));
+            return Ok(new ApiResponse<string>(true, "Đã xóa và giải tán nhóm thành công.", null));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ApiResponse<string>(false, ex.Message, null));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiResponse<string>(false, ex.Message, null));
         }
         catch (Exception ex)
         {
-            return BadRequest(new ApiResponse<string>(false, ex.Message, null));
+            return BadRequest(new ApiResponse<string>(false, ex.InnerException?.Message ?? ex.Message, null));
         }
     }
 
