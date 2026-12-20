@@ -136,7 +136,10 @@ public class MultiGameHub : Hub
 
             room.Status = "PLAYING";
             room.StartTime = DateTime.UtcNow;
-            room.EndTime = null;
+            if (room.EndTime.HasValue && room.EndTime.Value <= DateTime.UtcNow)
+            {
+                room.EndTime = null;
+            }
             room.IsEarlyFinished = false;
             room.WinnerTeam = null;
             room.CurrentSlideIndex = 0;
@@ -181,6 +184,7 @@ public class MultiGameHub : Hub
                 GameType = room.GameType,
                 Status = room.Status,
                 StartTime = room.StartTime,
+                EndTime = room.EndTime,
                 TotalPlayers = players.Count,
                 Roster = rosterPayload
             });
@@ -651,15 +655,15 @@ public class MultiGameHub : Hub
     {
         var teamA = players
             .Where(p => (p.TeamSide ?? "TEAM_A") == "TEAM_A")
-            .Select(p => new { id = p.Id, nickname = p.Nickname, teamSide = "TEAM_A", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
+            .Select(p => new { id = p.Id, nickname = p.Nickname, avatarUrl = p.AvatarUrl, teamSide = "TEAM_A", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
             .ToList();
         var teamB = players
             .Where(p => p.TeamSide == "TEAM_B")
-            .Select(p => new { id = p.Id, nickname = p.Nickname, teamSide = "TEAM_B", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
+            .Select(p => new { id = p.Id, nickname = p.Nickname, avatarUrl = p.AvatarUrl, teamSide = "TEAM_B", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
             .ToList();
         var all = players
             .OrderByDescending(p => p.TotalScore)
-            .Select(p => new { id = p.Id, nickname = p.Nickname, teamSide = p.TeamSide ?? "TEAM_A", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
+            .Select(p => new { id = p.Id, nickname = p.Nickname, avatarUrl = p.AvatarUrl, teamSide = p.TeamSide ?? "TEAM_A", totalScore = p.TotalScore, actionPoints = p.ActionPoints, isIsolated = p.IsIsolated })
             .ToList();
 
         return new
@@ -803,6 +807,7 @@ public class MultiGameHub : Hub
                 titleBadge,
                 playerId = p.Id,
                 nickname = p.Nickname,
+                avatarUrl = p.AvatarUrl,
                 teamSide = p.TeamSide ?? "TEAM_A",
                 playerRole = p.PlayerRole ?? "MEMBER",
                 totalScore = p.TotalScore,

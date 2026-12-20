@@ -7,6 +7,15 @@ import { useGameHub, PlayerArenaProgress } from "@/hooks/useGameHub";
 import { useQAHub } from "@/hooks/useQAHub";
 import { api } from "@/lib/api";
 import MultiplayerArenaLayout from "@/components/arena/MultiplayerArenaLayout";
+import GuestRoomSetupModal from "@/components/common/GuestRoomSetupModal";
+import {
+  getLoggedInAccount,
+  getGuestRoomProfile,
+  saveGuestRoomProfile,
+  clearGuestRoomProfile,
+  GUEST_AVATAR_PRESETS,
+  GuestRoomProfile,
+} from "@/lib/guestSession";
 import {
   Trophy,
   Check,
@@ -133,6 +142,13 @@ export default function PlayerGameRoom() {
   const [pacedScore, setPacedScore] = useState(0);
   const [isPacedFinished, setIsPacedFinished] = useState(false);
   const [viewLobbyWhilePacedFinished, setViewLobbyWhilePacedFinished] = useState(false);
+  const [roomFetchDone, setRoomFetchDone] = useState(false);
+  const [roomFetchError, setRoomFetchError] = useState<string | null>(null);
+  const [guestProfile, setGuestProfile] = useState<GuestRoomProfile | null>(() =>
+    getGuestRoomProfile(pinCode)
+  );
+  const [isEditingGuestProfile, setIsEditingGuestProfile] = useState(false);
+  const loggedInAccount = useMemo(() => getLoggedInAccount(), []);
 
   // States riêng cho từng dạng câu hỏi
   const [blankAnswer, setBlankAnswer] = useState("");
@@ -162,6 +178,8 @@ export default function PlayerGameRoom() {
           if (rData.mode) {
             setRoomMode(rData.mode);
           }
+          setGuestProfile(getGuestRoomProfile(pinCode, rData.id));
+          setRoomFetchDone(true);
           const qId = rData.quizId;
           if (qId) {
             api.get(`/quizzes/${qId}`).then((qRes) => {
@@ -181,8 +199,16 @@ export default function PlayerGameRoom() {
               }
             }).catch(console.error);
           }
+        } else {
+          setRoomFetchDone(true);
         }
-      }).catch(console.error);
+      }).catch((err) => {
+        console.error(err);
+        setRoomFetchError(
+          err?.response?.data?.message || "Không tìm thấy phòng chơi với mã PIN này."
+        );
+        setRoomFetchDone(true);
+      });
     }
   }, [pinCode, router]);
 
@@ -241,24 +267,18 @@ export default function PlayerGameRoom() {
     }
   }, [roomInfo, allQuizSlides]);
 
-  // Đồng bộ tên người chơi ban đầu
+  // Đồng bộ tên người chơi ban đầu từ tài khoản đăng nhập hoặc hồ sơ khách của tab hiện tại
   useEffect(() => {
-    const guestName = Cookies.get("guest_nickname");
-    const userStr = Cookies.get("user");
-    let currentNick = "";
-    if (guestName) {
-      currentNick = guestName;
-    } else if (userStr) {
-      try {
-        currentNick = JSON.parse(userStr).nickname || "";
-      } catch {}
-    } else if (roomInfo?.playerNickname && roomInfo.playerNickname !== "Anonymous") {
-      currentNick = roomInfo.playerNickname;
-    }
-    if (currentNick && !playerNicknameInput) {
+    const currentNick =
+      loggedInAccount?.nickname ||
+      guestProfile?.nickname ||
+      (roomInfo?.playerNickname && roomInfo.playerNickname !== "Anonymous"
+        ? roomInfo.playerNickname
+        : "");
+    if (currentNick) {
       setPlayerNicknameInput(currentNick);
     }
-  }, [roomInfo?.playerNickname, playerNicknameInput]);
+  }, [loggedInAccount?.nickname, guestProfile?.nickname, roomInfo?.playerNickname]);
 
   const isTournamentMode = roomMode === "ASYNC_TOURNAMENT";
   // Sau khi Host bấm Bắt đầu (hoặc ở Giải đấu), mỗi thí sinh tự chuyển câu hỏi độc lập không phải chờ thành viên khác
@@ -377,26 +397,43 @@ export default function PlayerGameRoom() {
   ]);
 
   const handleStartTournament = () => {
-    const finalNick = playerNicknameInput.trim() || roomInfo?.playerNickname || Cookies.get("guest_nickname") || "";
+    const finalNick =
+      playerNicknameInput.trim() ||
+      loggedInAccount?.nickname ||
+      guestProfile?.nickname ||
+      roomInfo?.playerNickname ||
+      "";
     if (!finalNick) {
       alert("Vui lòng nhập tên hoặc biệt danh của bạn trước khi bắt đầu làm bài!");
       return;
     }
 
-    Cookies.set("guest_nickname", finalNick, { expires: 1 });
+    if (!loggedInAccount) {
+      const updatedGuest = saveGuestRoomProfile(pinCode, {
+        playerId: guestProfile?.playerId || roomInfo?.playerId,
+        nickname: finalNick,
+        avatarUrl: guestProfile?.avatarUrl || GUEST_AVATAR_PRESETS[0].url,
+        roomId: roomDetails?.id || roomInfo?.roomId,
+      });
+      setGuestProfile(updatedGuest);
 
-    if (finalNick !== roomInfo?.playerNickname && isConnected) {
-      const userStr = Cookies.get("user");
-      let userId: string | undefined = undefined;
-      let avatarUrl: string | undefined = undefined;
-      if (userStr) {
-        try {
-          const parsed = JSON.parse(userStr);
-          userId = parsed.id;
-          avatarUrl = parsed.avatarUrl || parsed.avatar_url;
-        } catch {}
+      if (finalNick !== roomInfo?.playerNickname && isConnected) {
+        joinRoom(
+          pinCode,
+          updatedGuest.nickname,
+          updatedGuest.avatarUrl,
+          undefined,
+          updatedGuest.playerId
+        );
       }
-      joinRoom(pinCode, finalNick, avatarUrl, userId);
+    } else if (finalNick !== roomInfo?.playerNickname && isConnected) {
+      joinRoom(
+        pinCode,
+        finalNick,
+        loggedInAccount.avatarUrl,
+        loggedInAccount.id,
+        roomInfo?.playerId
+      );
     }
 
     setIsTournamentStarted(true);
@@ -479,52 +516,105 @@ export default function PlayerGameRoom() {
     return () => clearTimeout(timer);
   }, [isSelfPacedSlides, isPlaying, isSlideTimeUp, hasAnswered, isPacedFinished, currentSlideKey]);
 
-  // Tự động kết nối hoặc khôi phục phiên (Rejoin)
+  // Tự động kết nối hoặc khôi phục phiên (chỉ sau khi người chơi khách đã chọn Icon & Tên hiển thị)
   useEffect(() => {
-    if (isConnected) {
-      const guestName = Cookies.get("guest_nickname");
-      const userStr = Cookies.get("user");
-      let nickname = "Anonymous";
-      let userId: string | undefined = undefined;
-      let avatarUrl: string | undefined = undefined;
+    if (!isConnected || !roomFetchDone || roomFetchError) return;
 
-      if (guestName) {
-        nickname = guestName;
-      } else if (userStr) {
-        try {
-          const parsed = JSON.parse(userStr);
-          nickname = parsed.nickname || "Anonymous";
-          userId = parsed.id;
-          avatarUrl = parsed.avatarUrl || parsed.avatar_url;
-        } catch {
-          // ignore
-        }
-      }
+    if (loggedInAccount) {
+      const savedAuthKey = `auth_player_session_${pinCode}`;
+      const savedAuthPlayerId =
+        typeof window !== "undefined" ? window.sessionStorage.getItem(savedAuthKey) : null;
 
-      const savedPlayerKey = `player_session_${pinCode}`;
-      const savedPlayerId = typeof window !== "undefined" ? localStorage.getItem(savedPlayerKey) : null;
-
-      if (savedPlayerId && rejoinRoom) {
-        rejoinRoom(pinCode, savedPlayerId, nickname);
+      if (savedAuthPlayerId && rejoinRoom) {
+        rejoinRoom(
+          pinCode,
+          savedAuthPlayerId,
+          loggedInAccount.nickname,
+          loggedInAccount.avatarUrl
+        );
       } else {
-        joinRoom(pinCode, nickname, avatarUrl, userId);
+        joinRoom(
+          pinCode,
+          loggedInAccount.nickname,
+          loggedInAccount.avatarUrl,
+          loggedInAccount.id
+        );
       }
+      return;
     }
-  }, [isConnected, joinRoom, rejoinRoom, pinCode]);
 
-  // Xóa phiên local khi phòng đã đóng hoặc kết thúc để không tự rejoin vào phòng cũ
+    // Tài khoản khách: CHỈ tham gia sau khi đã chọn Icon đại diện & Tên hiển thị
+    if (!guestProfile?.confirmed) {
+      return;
+    }
+
+    const joinedFlagKey = `guest_joined_flag_${pinCode}`;
+    const alreadyJoinedInTab =
+      typeof window !== "undefined" && Boolean(window.sessionStorage.getItem(joinedFlagKey));
+
+    if (alreadyJoinedInTab && rejoinRoom) {
+      rejoinRoom(
+        pinCode,
+        guestProfile.playerId,
+        guestProfile.nickname,
+        guestProfile.avatarUrl
+      );
+    } else {
+      joinRoom(
+        pinCode,
+        guestProfile.nickname,
+        guestProfile.avatarUrl,
+        undefined,
+        guestProfile.playerId
+      );
+    }
+  }, [
+    isConnected,
+    roomFetchDone,
+    roomFetchError,
+    loggedInAccount,
+    guestProfile?.confirmed,
+    guestProfile?.playerId,
+    guestProfile?.nickname,
+    guestProfile?.avatarUrl,
+    joinRoom,
+    rejoinRoom,
+    pinCode,
+  ]);
+
+  // Xóa phiên tab khi phòng đã đóng hoặc kết thúc để không tự rejoin vào phòng cũ
   useEffect(() => {
     if ((isRoomClosed || gameState === "FINISHED") && typeof window !== "undefined") {
-      localStorage.removeItem(`player_session_${pinCode}`);
+      clearGuestRoomProfile(pinCode);
+      window.sessionStorage.removeItem(`guest_joined_flag_${pinCode}`);
+      window.sessionStorage.removeItem(`auth_player_session_${pinCode}`);
     }
   }, [isRoomClosed, gameState, pinCode]);
 
-  // Lưu playerId khi đã vào phòng để hỗ trợ Rejoin tự động khi rớt mạng
+  // Lưu playerId riêng theo từng tab (sessionStorage) để F5 khôi phục mà không gộp với tab/máy khác
   useEffect(() => {
-    if (roomInfo?.playerId && typeof window !== "undefined") {
-      localStorage.setItem(`player_session_${pinCode}`, roomInfo.playerId);
+    if (!roomInfo?.playerId || typeof window === "undefined") return;
+    if (loggedInAccount) {
+      window.sessionStorage.setItem(`auth_player_session_${pinCode}`, roomInfo.playerId);
+    } else if (guestProfile?.confirmed) {
+      window.sessionStorage.setItem(
+        `guest_joined_flag_${pinCode}`,
+        roomInfo.roomId || roomDetails?.id || "joined"
+      );
+      if (
+        guestProfile.playerId !== roomInfo.playerId ||
+        (!guestProfile.roomId && (roomInfo.roomId || roomDetails?.id))
+      ) {
+        const synced = saveGuestRoomProfile(pinCode, {
+          playerId: roomInfo.playerId,
+          nickname: guestProfile.nickname,
+          avatarUrl: guestProfile.avatarUrl,
+          roomId: roomInfo.roomId || roomDetails?.id,
+        });
+        setGuestProfile(synced);
+      }
     }
-  }, [roomInfo?.playerId, pinCode]);
+  }, [roomInfo?.playerId, roomInfo?.roomId, roomDetails?.id, loggedInAccount, guestProfile, pinCode]);
 
   // Reset answer states khi chuyển slide mới
   useEffect(() => {
@@ -704,6 +794,94 @@ export default function PlayerGameRoom() {
     "bg-emerald-500 border-emerald-700 shadow-[0_8px_0_0_#047857]",
   ];
 
+  const activePlayerAvatar =
+    loggedInAccount?.avatarUrl ||
+    guestProfile?.avatarUrl ||
+    roomInfo?.avatarUrl ||
+    GUEST_AVATAR_PRESETS[0].url;
+
+  // 0. Đang tải thông tin phòng ban đầu
+  if (!roomFetchDone) {
+    return (
+      <div className="min-h-screen bg-[#F4F6FB] text-slate-900 flex flex-col items-center justify-center font-sans relative overflow-hidden">
+        <div className="relative z-10 flex flex-col items-center p-8 bg-white rounded-[32px] border border-slate-200/90 shadow-2xl">
+          <Loader2 size={54} className="text-teal-700 animate-spin mb-4" />
+          <h2 className="text-2xl font-black text-gray-900 tracking-tight">
+            Đang kiểm tra thông tin phòng...
+          </h2>
+          <div className="mt-4 px-6 py-2 bg-white/90 rounded-full border-2 border-teal-200 shadow-sm font-black text-teal-900 text-lg tracking-widest">
+            PIN: {pinCode}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 0.5. Phòng không tồn tại hoặc đã kết thúc trước khi vào
+  if (roomFetchError) {
+    return (
+      <div className="min-h-screen bg-[#F4F6FB] text-slate-900 flex flex-col items-center justify-center p-6 text-center font-sans">
+        <div className="bg-white p-10 rounded-[40px] border border-slate-200/90 shadow-2xl max-w-md w-full flex flex-col items-center">
+          <div className="w-20 h-20 bg-rose-100 border-2 border-rose-200 rounded-[24px] flex items-center justify-center mb-6">
+            <WifiOff size={40} className="text-rose-500" />
+          </div>
+          <h1 className="text-2xl font-black text-gray-900 mb-2 tracking-tight">
+            Không Thể Vào Phòng
+          </h1>
+          <p className="text-sm font-bold text-gray-600 mb-8 leading-relaxed">
+            {roomFetchError}
+          </p>
+          <ActionButton
+            onClick={() => router.push("/play")}
+            variant="primary"
+            label="Nhập Mã PIN Khác"
+            className="w-full"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // 0.8. Màn hình chọn Icon đại diện & Nhập tên cho tài khoản khách (khi quét QR hoặc nhập PIN)
+  if (
+    !loggedInAccount &&
+    (!guestProfile?.confirmed || isEditingGuestProfile) &&
+    !isKicked &&
+    !isRoomClosed
+  ) {
+    return (
+      <GuestRoomSetupModal
+        pinCode={pinCode}
+        quizTitle={roomDetails?.quizTitle || roomDetails?.quiz?.title || roomInfo?.quizTitle}
+        gameModeLabel={isTournamentMode ? "⚡ Phòng Giải Đấu" : "🏆 Phòng Thường"}
+        initialNickname={guestProfile?.nickname || ""}
+        initialAvatarUrl={guestProfile?.avatarUrl}
+        submitLabel={guestProfile?.confirmed ? "Cập Nhật Nhân Vật" : "Vào Phòng Ngay"}
+        onConfirm={({ nickname, avatarUrl }) => {
+          const saved = saveGuestRoomProfile(pinCode, {
+            playerId: guestProfile?.playerId,
+            nickname,
+            avatarUrl,
+            roomId: roomDetails?.id || roomInfo?.roomId,
+          });
+          setGuestProfile(saved);
+          setPlayerNicknameInput(saved.nickname);
+          setIsEditingGuestProfile(false);
+          if (isConnected) {
+            joinRoom(pinCode, saved.nickname, saved.avatarUrl, undefined, saved.playerId);
+          }
+        }}
+        onCancel={() => {
+          if (guestProfile?.confirmed) {
+            setIsEditingGuestProfile(false);
+          } else {
+            router.push("/play");
+          }
+        }}
+      />
+    );
+  }
+
   // 1. Loading khi đang kết nối
   if (!isConnected && !error) {
     return (
@@ -805,9 +983,26 @@ export default function PlayerGameRoom() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-teal-800/80 hidden sm:inline-block">Thí sinh:</span>
-            <div className="bg-teal-600 text-white px-4 py-1.5 rounded-[16px] border border-teal-700 font-black text-sm md:text-base shadow-sm">
-              {playerNicknameInput || roomInfo?.playerNickname || "Bạn"}
+            {!loggedInAccount && (
+              <button
+                type="button"
+                onClick={() => setIsEditingGuestProfile(true)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                title="Đổi icon đại diện và tên hiển thị"
+              >
+                <Edit3 size={13} />
+                <span className="hidden sm:inline">Đổi Tên / Icon</span>
+              </button>
+            )}
+            <div className="bg-teal-600 text-white pl-2 pr-4 py-1 rounded-[16px] border border-teal-700 font-black text-sm md:text-base shadow-sm flex items-center gap-2">
+              <img
+                src={activePlayerAvatar}
+                alt="Avatar"
+                className="w-7 h-7 rounded-xl bg-white p-0.5 object-contain shrink-0"
+              />
+              <span className="max-w-[140px] truncate">
+                {playerNicknameInput || guestProfile?.nickname || roomInfo?.playerNickname || "Bạn"}
+              </span>
             </div>
           </div>
         </header>
@@ -976,8 +1171,12 @@ export default function PlayerGameRoom() {
                 ) : (
                   <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-1">
                     {players.map((p) => (
-                      <div key={p.playerId} className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      <div key={p.playerId} className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-2">
+                        <img
+                          src={p.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(p.nickname)}`}
+                          alt={p.nickname}
+                          className="w-5 h-5 rounded-md bg-white border border-slate-200 object-contain shrink-0"
+                        />
                         <span>{p.nickname}</span>
                       </div>
                     ))}
@@ -1102,12 +1301,22 @@ export default function PlayerGameRoom() {
                             : "bg-white border-gray-100"
                         }`}
                       >
-                        <div
-                          className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-xs shrink-0 text-white ${
-                            isReady ? "bg-emerald-500" : "bg-gray-400"
-                          }`}
-                        >
-                          {p.nickname.slice(0, 1).toUpperCase()}
+                        <div className="relative shrink-0">
+                          <img
+                            src={
+                              p.avatarUrl ||
+                              `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(p.nickname)}`
+                            }
+                            alt={p.nickname}
+                            className={`w-10 h-10 rounded-xl bg-white p-0.5 object-contain border-2 ${
+                              isReady ? "border-emerald-500" : "border-gray-200"
+                            }`}
+                          />
+                          {isReady && (
+                            <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center border border-white">
+                              <Check size={9} className="stroke-[3]" />
+                            </span>
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="font-black text-xs text-gray-900 truncate">

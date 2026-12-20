@@ -2,30 +2,22 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import Cookies from "js-cookie";
 import {
-  ShieldAlert,
   Users,
-  Lock,
   Unlock,
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
-  Activity,
   Gamepad2,
   BookOpen,
-  Cpu,
   HardDrive,
   Trash2,
-  Play,
-  Terminal,
+  ArrowUpRight,
+  BarChart3,
+  ShieldCheck,
   Sparkles,
-  Clock,
-  CheckCircle,
-  XCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAuthStore } from "@/store/useAuthStore";
 import SiteHeader from "@/components/layout/SiteHeader";
 import AdminNavHeader from "@/components/admin/AdminNavHeader";
 
@@ -43,17 +35,6 @@ interface GameModeTelemetry {
   roomCount: number;
   activeCount: number;
   playerCount: number;
-}
-
-interface RecentAiJobItem {
-  id: string;
-  fileUrl: string;
-  status: string;
-  errorMessage?: string | null;
-  userNickname: string;
-  quizTitle?: string | null;
-  createdAt: string;
-  completedAt?: string | null;
 }
 
 interface AdminOverviewData {
@@ -86,7 +67,6 @@ interface AdminOverviewData {
     processing: number;
     pending: number;
     failed: number;
-    recent: RecentAiJobItem[];
   };
   gameModeBreakdown: GameModeTelemetry[];
   storage: {
@@ -96,103 +76,84 @@ interface AdminOverviewData {
   };
 }
 
-interface SelfTestScenarioResult {
-  id: number;
-  category: string;
-  name: string;
-  passed: boolean;
-  durationMs: number;
-  detail: string;
-}
-
-interface SelfTestReport {
-  overallStatus: string;
-  totalScenarios: number;
-  passed: number;
-  failed: number;
-  totalElapsedMs: number;
-  timestamp: string;
-  results: SelfTestScenarioResult[];
-}
-
 const GAME_MODE_META: Record<
   string,
-  { label: string; emoji: string; badgeBg: string; barColor: string }
+  { label: string; subtitle: string; emoji: string; iconBg: string; barColor: string }
 > = {
   CLASSIC: {
-    label: "Phòng Thường & Giải Đấu (Classic)",
+    label: "Phòng Thường & Giải Đấu",
+    subtitle: "Đua tốc độ trực tiếp & Giải đấu",
     emoji: "🎮",
-    badgeBg: "bg-violet-50 text-violet-700 border-violet-200",
+    iconBg: "bg-violet-50 text-violet-700 border-violet-200",
     barColor: "bg-violet-500",
   },
   NAVAL_WAR: {
-    label: "Đại Hải Chiến (Naval War)",
+    label: "Hải Tặc Tri Thức",
+    subtitle: "Đối kháng hải chiến 2 phe",
     emoji: "🚢",
-    badgeBg: "bg-sky-50 text-sky-700 border-sky-200",
+    iconBg: "bg-sky-50 text-sky-700 border-sky-200",
     barColor: "bg-sky-500",
   },
   HEX_CONQUEST: {
-    label: "Chiếm Đóng Lục Giác (Hex Conquest)",
-    emoji: "⬢",
-    badgeBg: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    label: "Đế Chế Lãnh Thổ",
+    subtitle: "Chiếm đóng ô lục giác chiến thuật",
+    emoji: "👑",
+    iconBg: "bg-indigo-50 text-indigo-700 border-indigo-200",
     barColor: "bg-indigo-500",
   },
   TOWER_DEFENSE: {
-    label: "Thủ Thành Tri Thức (Tower Defense)",
+    label: "Thủ Thành Tri Thức",
+    subtitle: "Xây tháp phòng thủ 2 làn đường",
     emoji: "🏰",
-    badgeBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    iconBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
     barColor: "bg-emerald-500",
   },
   DRAGON_BOAT: {
-    label: "Đua Thuyền Rồng (Dragon Boat)",
+    label: "Đua Thuyền Vượt Bão",
+    subtitle: "Hiệp lực chèo thuyền rồng 1000m",
     emoji: "🐉",
-    badgeBg: "bg-amber-50 text-amber-700 border-amber-200",
+    iconBg: "bg-amber-50 text-amber-700 border-amber-200",
     barColor: "bg-amber-500",
   },
   RUNAWAY_TRAIN: {
-    label: "Chuyến Tàu Tốc Hành (Runaway Train)",
+    label: "Chuyến Tàu Sinh Tử",
+    subtitle: "Ghép đường ray dẫn tàu về đích",
     emoji: "🚂",
-    badgeBg: "bg-orange-50 text-orange-700 border-orange-200",
+    iconBg: "bg-orange-50 text-orange-700 border-orange-200",
     barColor: "bg-orange-500",
   },
   ARTILLERY_DUEL: {
-    label: "Pháo Đài Đối Kháng (Artillery Duel)",
+    label: "Pháo Đài Tri Thức",
+    subtitle: "Đấu pháo tọa độ Parabol",
     emoji: "🎯",
-    badgeBg: "bg-rose-50 text-rose-700 border-rose-200",
+    iconBg: "bg-rose-50 text-rose-700 border-rose-200",
     barColor: "bg-rose-500",
   },
   EDU_AMONG_US: {
-    label: "Truy Tìm Kẻ Giả Mạo (Edu Among Us)",
-    emoji: "🕵️",
-    badgeBg: "bg-purple-50 text-purple-700 border-purple-200",
+    label: "Truy Tìm Nội Gián",
+    subtitle: "Suy luận & bảo vệ trạm không gian",
+    emoji: "🚀",
+    iconBg: "bg-purple-50 text-purple-700 border-purple-200",
     barColor: "bg-purple-500",
   },
   QUIZ_BOMBERMAN: {
-    label: "Đặt Bom Chiến Thuật (Quiz Bomberman)",
+    label: "Đặt Bom Mê Cung",
+    subtitle: "Chiến thuật mê cung 15×15",
     emoji: "💣",
-    badgeBg: "bg-teal-50 text-teal-700 border-teal-200",
+    iconBg: "bg-teal-50 text-teal-700 border-teal-200",
     barColor: "bg-teal-500",
   },
 };
 
 export default function AdminDashboardPage() {
-  const { user, isAuthenticated } = useAuthStore();
-
   const [loading, setLoading] = useState(true);
   const [cleaningStorage, setCleaningStorage] = useState(false);
-  const [runningSelfTest, setRunningSelfTest] = useState(false);
-  const [selfTestReport, setSelfTestReport] = useState<SelfTestReport | null>(null);
-  const [toastMsg, setToastMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; type: "success" | "error" } | null>(
+    null
+  );
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [lockedUsers, setLockedUsers] = useState<LockedUserItem[]>([]);
-  const [isAdminUser, setIsAdminUser] = useState(false);
-
-  useEffect(() => {
-    const token = Cookies.get("token");
-    const hasAdminRole = !!(user?.isAdmin || (user as unknown as { is_admin?: boolean })?.is_admin);
-    setIsAdminUser(!!token && hasAdminRole);
-  }, [user, isAuthenticated]);
 
   const fetchAdminData = useCallback(async () => {
     try {
@@ -218,7 +179,7 @@ export default function AdminDashboardPage() {
               ? new Date(u.lockedUntil).toLocaleString("vi-VN")
               : "Đang khóa tạm thời",
             failedAttempts: 5,
-            reason: "Khóa bảo mật Brute-Force hoặc do Quản trị viên khóa",
+            reason: "Khóa bảo mật đăng nhập sai nhiều lần hoặc do Quản trị viên khóa",
           }));
         setLockedUsers(locked);
       }
@@ -238,14 +199,16 @@ export default function AdminDashboardPage() {
       await api.put(`/admin/users/${userId}/lock?lockMinutes=0`);
       setLockedUsers((prev) => prev.filter((u) => u.id !== userId));
       setToastMsg({
-        text: `Đã mở khóa tài khoản ${email} và xóa bộ đếm đăng nhập sai thành công!`,
+        text: `Đã mở khóa tài khoản ${email} thành công!`,
         type: "success",
       });
       fetchAdminData();
     } catch (err: unknown) {
       const errorObj = err as { response?: { data?: { message?: string } } };
       setToastMsg({
-        text: errorObj.response?.data?.message || `Không thể mở khóa tài khoản ${email}. Hãy đăng nhập quyền Admin.`,
+        text:
+          errorObj.response?.data?.message ||
+          `Không thể mở khóa tài khoản ${email}. Hãy kiểm tra quyền Admin.`,
         type: "error",
       });
     }
@@ -263,7 +226,7 @@ export default function AdminDashboardPage() {
     } catch (err: unknown) {
       const errorObj = err as { response?: { data?: { message?: string } } };
       setToastMsg({
-        text: errorObj.response?.data?.message || "Không thể dọn dẹp thư mục uploads (cần quyền Admin).",
+        text: errorObj.response?.data?.message || "Không thể dọn dẹp thư mục lưu trữ tạm.",
         type: "error",
       });
     } finally {
@@ -271,28 +234,32 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleRunSelfTest = async () => {
-    try {
-      setRunningSelfTest(true);
-      const res = await api.get("/system/self-test");
-      const report: SelfTestReport = res.data?.data || res.data;
-      setSelfTestReport(report);
-      setToastMsg({
-        text: `Hoàn tất kiểm thử tự động: ${report.passed}/${report.totalScenarios} kịch bản PASSED (${report.totalElapsedMs} ms)!`,
-        type: report.failed === 0 ? "success" : "error",
-      });
-    } catch (err: unknown) {
-      const errorObj = err as { response?: { data?: { message?: string } } };
-      setToastMsg({
-        text: errorObj.response?.data?.message || "Lỗi khi chạy bộ tự kiểm thử hệ thống 22 kịch bản.",
-        type: "error",
-      });
-    } finally {
-      setRunningSelfTest(false);
-    }
-  };
-
   const totalRoomsCount = overview?.rooms.total || 0;
+  const totalQuizzes = overview?.quizzes.total || 0;
+  const totalSlides = overview?.quizzes.totalSlides || 0;
+  const publicQuizPct =
+    totalQuizzes > 0 ? Math.round(((overview?.quizzes.publicCount || 0) / totalQuizzes) * 100) : 0;
+  const aiSlidesPct =
+    totalSlides > 0
+      ? Math.round(((overview?.quizzes.aiGeneratedSlides || 0) / totalSlides) * 100)
+      : 0;
+  const avgPlayersPerRoom =
+    totalRoomsCount > 0
+      ? ((overview?.rooms.totalPlayersJoined || 0) / totalRoomsCount).toFixed(1)
+      : "0.0";
+
+  // Đảm bảo luôn hiển thị đủ lưới 9 chế độ trò chơi cân đối (3x3)
+  const orderedGameModes: GameModeTelemetry[] = Object.keys(GAME_MODE_META).map((key) => {
+    const found = overview?.gameModeBreakdown?.find((g) => g.gameType === key);
+    return (
+      found || {
+        gameType: key,
+        roomCount: 0,
+        activeCount: 0,
+        playerCount: 0,
+      }
+    );
+  });
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans">
@@ -332,393 +299,430 @@ export default function AdminDashboardPage() {
               )}
               <span>{toastMsg.text}</span>
             </div>
-            <button onClick={() => setToastMsg(null)} className="text-slate-400 hover:text-slate-600 text-xs">
+            <button
+              onClick={() => setToastMsg(null)}
+              className="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+            >
               ✕
             </button>
           </div>
         )}
 
-        {/* ── 1. BENTO KPI WIDGETS (REAL-TIME SQL METRICS) ── */}
+        {/* ── 1. BENTO KPI WIDGETS (4 THẺ TỔNG QUAN CÂN ĐỐI) ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* Card 1: Users */}
-          <div className="bg-white border border-[#E2E8F0] rounded-[20px] p-5 shadow-sm flex flex-col justify-between">
+          <div className="bg-white border border-[#E2E8F0] hover:border-indigo-200 rounded-[22px] p-5 shadow-sm transition-all flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 uppercase tracking-wider font-heading">
                   Tài Khoản Hệ Thống
                 </span>
-                <div className="p-2 rounded-[10px] bg-indigo-50 text-indigo-600">
+                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
                   <Users size={18} />
                 </div>
               </div>
-              <div className="text-3xl font-extrabold text-[#0F172A] font-heading">
-                {(overview?.users.total ?? 0).toLocaleString()}
+              <div className="flex items-baseline justify-between">
+                <div className="text-3xl font-extrabold text-[#0F172A] font-heading">
+                  {(overview?.users.total ?? 0).toLocaleString()}
+                </div>
+                <Link
+                  href="/admin/users"
+                  className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5"
+                >
+                  Chi tiết <ArrowUpRight size={13} />
+                </Link>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
               <span className="text-emerald-600">{overview?.users.active ?? 0} hoạt động</span>
               <span className="text-indigo-600">{overview?.users.admins ?? 0} Admin</span>
-              <span className="text-rose-600">{overview?.users.locked ?? lockedUsers.length} khóa</span>
+              <span className="text-rose-600">
+                {overview?.users.locked ?? lockedUsers.length} khóa
+              </span>
             </div>
           </div>
 
           {/* Card 2: Quizzes & AI Slides */}
-          <div className="bg-white border border-[#E2E8F0] rounded-[20px] p-5 shadow-sm flex flex-col justify-between">
+          <div className="bg-white border border-[#E2E8F0] hover:border-amber-200 rounded-[22px] p-5 shadow-sm transition-all flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 uppercase tracking-wider font-heading">
                   Kho Học Liệu & Câu Hỏi
                 </span>
-                <div className="p-2 rounded-[10px] bg-amber-50 text-amber-600">
+                <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
                   <BookOpen size={18} />
                 </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-[#0F172A] font-heading">
-                  {overview?.quizzes.total ?? 0}
-                </span>
-                <span className="text-xs font-bold text-slate-500">
-                  bộ đề ({overview?.quizzes.totalSlides ?? 0} câu)
-                </span>
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold text-[#0F172A] font-heading">
+                    {overview?.quizzes.total ?? 0}
+                  </span>
+                  <span className="text-xs font-bold text-slate-500">
+                    bộ đề ({overview?.quizzes.totalSlides ?? 0} câu)
+                  </span>
+                </div>
+                <Link
+                  href="/admin/quizzes"
+                  className="text-[11px] font-bold text-amber-600 hover:text-amber-700 inline-flex items-center gap-0.5 shrink-0"
+                >
+                  Quản lý <ArrowUpRight size={13} />
+                </Link>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
-              <span className="text-emerald-600">{overview?.quizzes.publicCount ?? 0} Public</span>
-              <span className="text-slate-600">{overview?.quizzes.privateCount ?? 0} Private</span>
+              <span className="text-emerald-600">{overview?.quizzes.publicCount ?? 0} Công khai</span>
+              <span className="text-slate-600">{overview?.quizzes.privateCount ?? 0} Cá nhân</span>
               <span className="text-purple-600">{overview?.quizzes.aiGeneratedSlides ?? 0} câu AI</span>
             </div>
           </div>
 
           {/* Card 3: Live Rooms & Players */}
-          <div className="bg-white border border-[#E2E8F0] rounded-[20px] p-5 shadow-sm flex flex-col justify-between">
+          <div className="bg-white border border-[#E2E8F0] hover:border-emerald-200 rounded-[22px] p-5 shadow-sm transition-all flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 uppercase tracking-wider font-heading">
                   Đấu Trường Phòng Thi
                 </span>
-                <div className="p-2 rounded-[10px] bg-emerald-50 text-emerald-600">
+                <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
                   <Gamepad2 size={18} />
                 </div>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-emerald-600 font-heading">
-                  {overview?.rooms.active ?? 0}
-                </span>
-                <span className="text-xs font-bold text-slate-500">
-                  đang mở / {overview?.rooms.total ?? 0} tổng phòng
-                </span>
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-3xl font-extrabold text-emerald-600 font-heading">
+                    {overview?.rooms.active ?? 0}
+                  </span>
+                  <span className="text-xs font-bold text-slate-500">
+                    đang mở / {overview?.rooms.total ?? 0} tổng
+                  </span>
+                </div>
+                <Link
+                  href="/admin/rooms"
+                  className="text-[11px] font-bold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-0.5 shrink-0"
+                >
+                  Giám sát <ArrowUpRight size={13} />
+                </Link>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold">
               <span className="text-amber-600">{overview?.rooms.waiting ?? 0} phòng chờ</span>
               <span className="text-emerald-600">{overview?.rooms.playing ?? 0} đang đấu</span>
-              <span className="text-indigo-600">{overview?.rooms.totalPlayersJoined ?? 0} lượt đấu</span>
+              <span className="text-indigo-600">{overview?.rooms.totalPlayersJoined ?? 0} lượt chơi</span>
             </div>
           </div>
 
-          {/* Card 4: AI Worker & Uploads Storage */}
-          <div className="bg-white border border-[#E2E8F0] rounded-[20px] p-5 shadow-sm flex flex-col justify-between">
+          {/* Card 4: AI Content & Storage */}
+          <div className="bg-white border border-[#E2E8F0] hover:border-purple-200 rounded-[22px] p-5 shadow-sm transition-all flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-400 uppercase tracking-wider font-heading">
-                  Tiến Trình AI & Lưu Trữ
+                  Tài Nguyên & Lưu Trữ
                 </span>
-                <div className="p-2 rounded-[10px] bg-purple-50 text-purple-600">
-                  <Cpu size={18} />
+                <div className="p-2.5 rounded-xl bg-purple-50 text-purple-600">
+                  <HardDrive size={18} />
                 </div>
               </div>
               <div className="flex items-baseline justify-between">
-                <div>
+                <div className="flex items-baseline gap-1.5">
                   <span className="text-3xl font-extrabold text-[#0F172A] font-heading">
-                    {overview?.aiJobs.completed ?? 0}/{overview?.aiJobs.total ?? 0}
+                    {overview?.storage.uploadSizeMB ?? 0}
                   </span>
-                  <span className="text-xs font-bold text-slate-500 ml-1.5">AI Jobs</span>
+                  <span className="text-xs font-bold text-slate-500">MB dung lượng tệp</span>
                 </div>
-                <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">
-                  {overview?.storage.uploadSizeMB ?? 0} MB
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-100">
+                  {overview?.aiJobs.completed ?? 0} đề AI
                 </span>
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-500 font-medium">
-                {overview?.storage.uploadFileCount ?? 0} tệp tạm trong uploads
+              <span className="text-slate-500 font-semibold">
+                {overview?.storage.uploadFileCount ?? 0} tệp tài liệu tải lên
               </span>
               <button
                 onClick={handleCleanupStorage}
                 disabled={cleaningStorage}
                 className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                title="Xóa toàn bộ tệp PDF/DOCX/Ảnh tạm trong thư mục wwwroot/uploads"
+                title="Dọn dẹp các tệp tài liệu tạm trong thư mục lưu trữ"
               >
                 <Trash2 size={12} />
-                <span>{cleaningStorage ? "Đang dọn..." : "Dọn Rác"}</span>
+                <span>{cleaningStorage ? "Đang dọn..." : "Dọn Tệp Tạm"}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* ── 2. TELEMETRY 8 CHẾ ĐỘ GAME CHIẾN THUẬT & CHẨN ĐOÁN E2E ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left 7 cols: 8-Game Popularity & Telemetry */}
-          <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold font-heading text-[#0F172A] flex items-center gap-2">
-                <Gamepad2 size={20} className="text-indigo-600" />
-                <span>Phân Bổ 8 Chế Độ Game Chiến Thuật</span>
+        {/* ── 2. THỐNG KÊ PHÂN BỔ 9 CHẾ ĐỘ TRÒ CHƠI (LƯỚI 3×3 CÂN ĐỐI, KHÔNG DƯ KHOẢNG TRỐNG) ── */}
+        <div className="bg-white border border-[#E2E8F0] rounded-[24px] p-6 md:p-7 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold font-heading text-[#0F172A] flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                  <Gamepad2 size={20} />
+                </div>
+                <span>Thống Kê Phân Bổ Các Chế Độ Trò Chơi</span>
               </h2>
-              <Link
-                href="/admin/rooms"
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-700 underline whitespace-nowrap"
-              >
-                Xem tất cả phòng →
-              </Link>
+              <p className="text-xs text-slate-500 font-medium mt-1">
+                Tỷ trọng phòng thi và số lượt người tham gia thực tế trên toàn bộ 9 chế độ học tập tương tác
+              </p>
             </div>
 
-            <div className="space-y-3 pt-1">
-              {(overview?.gameModeBreakdown || Object.keys(GAME_MODE_META).map((gt) => ({
-                gameType: gt,
-                roomCount: 0,
-                activeCount: 0,
-                playerCount: 0,
-              }))).map((item) => {
-                const meta = GAME_MODE_META[item.gameType] || {
-                  label: item.gameType,
-                  emoji: "🎮",
-                  badgeBg: "bg-slate-100 text-slate-700 border-slate-200",
-                  barColor: "bg-indigo-500",
-                };
-                const pct = totalRoomsCount > 0 ? Math.round((item.roomCount / totalRoomsCount) * 100) : 0;
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">
+                Tổng: {totalRoomsCount} phòng
+              </span>
+              <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold">
+                {overview?.rooms.totalPlayersJoined ?? 0} người tham gia
+              </span>
+              <Link
+                href="/admin/rooms"
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-1 shadow-xs"
+              >
+                <span>Giám sát phòng</span>
+                <ArrowUpRight size={14} />
+              </Link>
+            </div>
+          </div>
 
-                return (
-                  <div
-                    key={item.gameType}
-                    className="p-3 rounded-2xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors"
-                  >
-                    <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
-                      <div className="flex items-center gap-2 font-bold text-slate-800">
-                        <span className="text-base">{meta.emoji}</span>
-                        <span>{meta.label}</span>
-                        {item.activeCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-extrabold animate-pulse">
-                            {item.activeCount} LIVE
-                          </span>
-                        )}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {orderedGameModes.map((item) => {
+              const meta = GAME_MODE_META[item.gameType] || {
+                label: item.gameType,
+                subtitle: "Chế độ thi đấu tương tác",
+                emoji: "🎮",
+                iconBg: "bg-slate-100 text-slate-700 border-slate-200",
+                barColor: "bg-indigo-500",
+              };
+              const pct =
+                totalRoomsCount > 0 ? Math.round((item.roomCount / totalRoomsCount) * 100) : 0;
+
+              return (
+                <div
+                  key={item.gameType}
+                  className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-white hover:border-indigo-200 hover:shadow-sm transition-all flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-11 h-11 rounded-2xl border flex items-center justify-center text-xl shrink-0 shadow-2xs ${meta.iconBg}`}
+                      >
+                        {meta.emoji}
                       </div>
-                      <div className="flex items-center gap-3 text-slate-600 font-semibold shrink-0">
-                        <span>{item.roomCount} phòng</span>
-                        <span className="text-indigo-600 font-bold">{item.playerCount} người chơi</span>
-                        <span className="w-9 text-right font-mono text-slate-500">{pct}%</span>
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-sm text-slate-900 truncate">
+                          {meta.label}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-medium truncate">
+                          {meta.subtitle}
+                        </div>
                       </div>
                     </div>
+
+                    {item.activeCount > 0 ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold animate-pulse shrink-0">
+                        {item.activeCount} ĐANG MỞ
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 font-mono font-bold text-xs shrink-0">
+                        {pct}%
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
                     <div className="w-full h-2 rounded-full bg-slate-200/80 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${meta.barColor} transition-all duration-500`}
                         style={{ width: `${Math.max(pct, item.roomCount > 0 ? 6 : 0)}%` }}
                       />
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Right 5 cols: 1-Click 22-Scenario System Self-Test & AI Job Logs */}
-          <div className="lg:col-span-5 space-y-6">
-            {/* Live System Self-Test Card */}
-            <div className="bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold mb-1.5">
-                    <Terminal size={12} />
-                    <span>E2E System Diagnostics</span>
-                  </div>
-                  <h2 className="text-lg font-bold font-heading text-[#0F172A]">
-                    Tự Kiểm Thử Hệ Thống (24 Kịch Bản E2E)
-                  </h2>
-                </div>
-              </div>
-
-              <button
-                onClick={handleRunSelfTest}
-                disabled={runningSelfTest}
-                className="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {runningSelfTest ? (
-                  <>
-                    <RefreshCw size={15} className="animate-spin" />
-                    <span>Đang thực thi 24 kịch bản kiểm thử E2E...</span>
-                  </>
-                ) : (
-                  <>
-                    <Play size={15} />
-                    <span>Chạy Kiểm Thử Toàn Diện (24 Kịch Bản E2E)</span>
-                  </>
-                )}
-              </button>
-
-              {selfTestReport && (
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle size={18} className="text-emerald-600 shrink-0" />
-                      <div>
-                        <div className="text-xs font-extrabold text-emerald-900">
-                          Kết quả: {selfTestReport.passed}/{selfTestReport.totalScenarios} PASSED
-                        </div>
-                        <div className="text-[11px] text-emerald-700">
-                          Tổng thời gian: {selfTestReport.totalElapsedMs} ms • Trạng thái:{" "}
-                          {selfTestReport.overallStatus}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-extrabold text-xs">
-                      100%
-                    </span>
-                  </div>
-
-                  <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
-                    {selfTestReport.results.map((r) => (
-                      <div
-                        key={r.id}
-                        className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/70 text-xs flex items-start justify-between gap-2"
-                      >
-                        <div className="flex items-start gap-2 min-w-0">
-                          {r.passed ? (
-                            <CheckCircle size={14} className="text-emerald-600 shrink-0 mt-0.5" />
-                          ) : (
-                            <XCircle size={14} className="text-rose-600 shrink-0 mt-0.5" />
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-800 truncate">
-                              #{r.id} [{r.category}] {r.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 truncate" title={r.detail}>
-                              {r.detail}
-                            </div>
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                          {r.durationMs}ms
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Recent AI Jobs Card */}
-            <div className="bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold font-heading text-[#0F172A] flex items-center gap-2">
-                  <Sparkles size={16} className="text-purple-600" />
-                  <span>Nhật Ký AI Worker Gần Đây</span>
-                </h3>
-                <span className="text-xs font-bold text-slate-400">
-                  {overview?.aiJobs.total ?? 0} tổng tác vụ
-                </span>
-              </div>
-
-              {!overview?.aiJobs.recent || overview.aiJobs.recent.length === 0 ? (
-                <div className="py-6 text-center text-xs text-slate-400">
-                  Chưa có tiến trình trích xuất tài liệu AI nào được ghi nhận.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {overview.aiJobs.recent.map((job) => (
-                    <div
-                      key={job.id}
-                      className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-800 truncate">
-                          {job.quizTitle || job.fileUrl.split("/").pop() || "Tài liệu AI"}
-                        </div>
-                        <div className="text-[11px] text-slate-500 flex items-center gap-2">
-                          <span>Bởi: {job.userNickname}</span>
-                          <span>•</span>
-                          <span className="flex items-center gap-1">
-                            <Clock size={10} />
-                            {new Date(job.createdAt).toLocaleDateString("vi-VN")}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
-                          job.status === "COMPLETED"
-                            ? "bg-emerald-100 text-emerald-700"
-                            : job.status === "FAILED"
-                              ? "bg-rose-100 text-rose-700"
-                              : "bg-amber-100 text-amber-700"
-                        }`}
-                      >
-                        {job.status}
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                      <span>{item.roomCount} phòng đã tạo</span>
+                      <span className="text-indigo-600 font-bold">
+                        {item.playerCount} lượt người chơi
                       </span>
                     </div>
-                  ))}
+                  </div>
                 </div>
-              )}
-            </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* ── 3. BẢNG TÀI KHOẢN BỊ KHÓA GẦN ĐÂY & 1-CLICK UNLOCK ── */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold font-heading text-[#0F172A]">
-              Tài Khoản Bị Khóa Bảo Mật
-            </h2>
-            <span className="px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200">
-              {lockedUsers.length} tài khoản đang khóa
-            </span>
+        {/* ── 3. HIỆU SUẤT HỌC LIỆU & GIÁM SÁT BẢO MẬT TÀI KHOẢN (2 CỘT ĐỒNG ĐỀU CHIỀU CAO) ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Cột trái (5 phần): Hiệu Suất Nền Tảng & Tỷ Lệ AI */}
+          <div className="lg:col-span-5 bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm flex flex-col justify-between space-y-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold font-heading text-[#0F172A] flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
+                    <BarChart3 size={18} />
+                  </div>
+                  <span>Chỉ Số Vận Hành Nền Tảng</span>
+                </h2>
+                <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                  Thời gian thực
+                </span>
+              </div>
+
+              <div className="space-y-3.5 pt-1">
+                {/* Metric 1 */}
+                <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-700 flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-purple-600" />
+                      Tỷ lệ câu hỏi ứng dụng AI tạo sinh
+                    </span>
+                    <span className="text-purple-700 font-extrabold">{aiSlidesPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-purple-500 transition-all duration-500"
+                      style={{ width: `${aiSlidesPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-medium">
+                    {overview?.quizzes.aiGeneratedSlides ?? 0} câu hỏi AI trên tổng số{" "}
+                    {overview?.quizzes.totalSlides ?? 0} câu hỏi toàn hệ thống
+                  </div>
+                </div>
+
+                {/* Metric 2 */}
+                <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-700 flex items-center gap-1.5">
+                      <BookOpen size={14} className="text-emerald-600" />
+                      Tỷ lệ chia sẻ học liệu công khai
+                    </span>
+                    <span className="text-emerald-700 font-extrabold">{publicQuizPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${publicQuizPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-medium">
+                    {overview?.quizzes.publicCount ?? 0} bộ đề công khai •{" "}
+                    {overview?.quizzes.privateCount ?? 0} bộ đề lưu trữ cá nhân
+                  </div>
+                </div>
+
+                {/* Metric 3 */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-100">
+                    <div className="text-[11px] font-bold text-indigo-600 uppercase">
+                      Phòng Hoàn Tất
+                    </div>
+                    <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">
+                      {overview?.rooms.finished ?? 0}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-medium">
+                      trên {totalRoomsCount} tổng phiên
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-100">
+                    <div className="text-[11px] font-bold text-amber-700 uppercase">
+                      Trung Bình / Phòng
+                    </div>
+                    <div className="text-2xl font-extrabold text-slate-900 font-heading mt-0.5">
+                      {avgPlayersPerRoom}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-medium">
+                      người tham gia / phòng
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          {lockedUsers.length === 0 ? (
-            <div className="py-10 text-center text-slate-400">
-              <CheckCircle2 size={34} className="text-emerald-500 mx-auto mb-2" />
-              <p className="text-sm font-bold text-slate-700">Không có tài khoản nào đang bị khóa!</p>
-              <p className="text-xs text-slate-400">Hệ thống xác thực đang hoạt động an toàn và ổn định.</p>
+          {/* Cột phải (7 phần): Tài Khoản Bị Khóa Bảo Mật */}
+          <div className="lg:col-span-7 bg-white border border-[#E2E8F0] rounded-[24px] p-6 shadow-sm flex flex-col justify-between space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-rose-50 text-rose-600">
+                  <ShieldCheck size={18} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold font-heading text-[#0F172A]">
+                    Giám Sát Bảo Mật & Tài Khoản Bị Khóa
+                  </h2>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Theo dõi và mở khóa nhanh các tài khoản bị tạm khóa bảo mật
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-bold border shrink-0 ${
+                  lockedUsers.length > 0
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                }`}
+              >
+                {lockedUsers.length} đang khóa
+              </span>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#E2E8F0] text-slate-400 uppercase tracking-wider font-heading">
-                    <th className="py-3 px-3">Người Dùng</th>
-                    <th className="py-3 px-3">Email</th>
-                    <th className="py-3 px-3">Cảnh Báo</th>
-                    <th className="py-3 px-3">Lý Do Khóa</th>
-                    <th className="py-3 px-3">Hiệu Lực Khóa Đến</th>
-                    <th className="py-3 px-3 text-right">Thao Tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {lockedUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-3 font-bold text-slate-900 font-heading">{u.nickname}</td>
-                      <td className="py-3 px-3 text-slate-600 font-mono">{u.email}</td>
-                      <td className="py-3 px-3">
-                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">
-                          LOCKED
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-500 max-w-xs truncate">{u.reason}</td>
-                      <td className="py-3 px-3 text-amber-600 font-bold">{u.lockedUntil}</td>
-                      <td className="py-3 px-3 text-right">
-                        <button
-                          onClick={() => handleUnlockUser(u.id, u.email)}
-                          className="px-3 py-1.5 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1 ml-auto active:scale-95 cursor-pointer"
-                          title="Mở khóa tài khoản và xóa bộ đếm đăng nhập sai"
-                        >
-                          <Unlock size={13} />
-                          <span>Mở Khóa Ngay</span>
-                        </button>
-                      </td>
+
+            {lockedUsers.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-10 px-4 text-center bg-emerald-50/30 border border-dashed border-emerald-200/80 rounded-2xl">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-3">
+                  <CheckCircle2 size={30} />
+                </div>
+                <p className="text-base font-extrabold text-slate-800">
+                  Không có tài khoản nào đang bị khóa!
+                </p>
+                <p className="text-xs text-slate-500 font-medium mt-1 max-w-md">
+                  Toàn bộ {overview?.users.active ?? 0} tài khoản người dùng đang hoạt động bình
+                  thường. Hệ thống xác thực và chống đăng nhập sai hoạt động ổn định.
+                </p>
+                <Link
+                  href="/admin/users"
+                  className="mt-4 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 text-indigo-600 border border-slate-200 text-xs font-bold transition-colors inline-flex items-center gap-1 shadow-2xs"
+                >
+                  <span>Xem danh sách người dùng</span>
+                  <ArrowUpRight size={14} />
+                </Link>
+              </div>
+            ) : (
+              <div className="overflow-x-auto flex-1">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] text-slate-400 uppercase tracking-wider font-heading">
+                      <th className="py-3 px-3">Người Dùng</th>
+                      <th className="py-3 px-3">Email</th>
+                      <th className="py-3 px-3">Hiệu Lực Khóa</th>
+                      <th className="py-3 px-3 text-right">Thao Tác</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium">
+                    {lockedUsers.map((u) => (
+                      <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-3 font-bold text-slate-900 font-heading">
+                          {u.nickname}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 font-mono">{u.email}</td>
+                        <td className="py-3 px-3 text-amber-600 font-bold">{u.lockedUntil}</td>
+                        <td className="py-3 px-3 text-right">
+                          <button
+                            onClick={() => handleUnlockUser(u.id, u.email)}
+                            className="px-3 py-1.5 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1 ml-auto active:scale-95 cursor-pointer"
+                            title="Mở khóa tài khoản và xóa bộ đếm đăng nhập sai"
+                          >
+                            <Unlock size={13} />
+                            <span>Mở Khóa Ngay</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       </main>
     </div>

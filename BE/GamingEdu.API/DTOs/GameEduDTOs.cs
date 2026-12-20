@@ -240,7 +240,8 @@ public record JoinRoomRequest(
     [Required, MaxLength(20)] string PinCode,
     [Required, MaxLength(100)] string Nickname,
     string? AvatarUrl = null,
-    Guid? UserId = null
+    Guid? UserId = null,
+    Guid? PlayerId = null
 );
 
 public record HostedRoomHistoryDto(
@@ -258,6 +259,8 @@ public record HostedRoomHistoryDto(
 {
     public Guid Id => RoomId;
 }
+
+public record SetRoomDurationRequest(int? DurationMinutes);
 
 public record PlayedRoomHistoryDto(
     Guid RoomId,
@@ -573,7 +576,8 @@ public record PlayerRejoinDataDto(
     string Theme,
     int CurrentHp = 100,
     int MaxHp = 100,
-    bool IsEliminated = false
+    bool IsEliminated = false,
+    string? AvatarUrl = null
 );
 
 public record LeaderboardEntryDto(

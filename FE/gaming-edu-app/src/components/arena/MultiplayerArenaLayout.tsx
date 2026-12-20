@@ -45,6 +45,7 @@ interface MultiplayerArenaLayoutProps {
   answeredCount?: number;
   totalPlayersCount?: number;
   autoAdvanceSecondsLeft?: number | null;
+  roomRemainingSeconds?: number | null;
   onNextSlide?: () => void;
   onJumpToSlide?: (slideIndex: number) => void;
   quizSlides?: any[];
@@ -90,6 +91,7 @@ export default function MultiplayerArenaLayout({
   answeredCount = 0,
   totalPlayersCount = 0,
   autoAdvanceSecondsLeft,
+  roomRemainingSeconds = null,
   onNextSlide,
   onJumpToSlide,
   quizSlides = [],
@@ -333,6 +335,25 @@ export default function MultiplayerArenaLayout({
               <Clock size={14} />
               <span>{currentSlide?.timeLimit || 30}s/câu</span>
             </div>
+
+            {/* Đồng hồ đếm ngược thời gian tồn tại của phòng (nếu có giới hạn 15p/30p/60p) */}
+            {roomRemainingSeconds !== null && roomRemainingSeconds >= 0 && (
+              <div
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl font-heading font-black text-xs border ${
+                  roomRemainingSeconds <= 60
+                    ? "bg-rose-500/25 border-rose-400/60 text-rose-200 animate-pulse"
+                    : "bg-amber-500/20 border-amber-400/40 text-amber-300"
+                }`}
+                title="Thời gian còn lại trước khi phòng tự động đóng"
+              >
+                <Clock size={13} />
+                <span>
+                  Tự đóng:{" "}
+                  {String(Math.floor(roomRemainingSeconds / 60)).padStart(2, "0")}:
+                  {String(roomRemainingSeconds % 60).padStart(2, "0")}
+                </span>
+              </div>
+            )}
 
             {/* Biểu đồ phân bổ đáp án Button */}
             {onOpenDistributionModal && (

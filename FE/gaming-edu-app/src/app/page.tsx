@@ -17,6 +17,7 @@ import NavalRulesModal from "@/components/modals/NavalRulesModal";
 import GameModesSection from "@/components/home/GameModesSection";
 import QuizGallerySection from "@/components/home/QuizGallerySection";
 import { useAuthModalStore, isUserLoggedIn } from "@/store/useAuthModalStore";
+import { resolveRoomByPinOrId } from "@/lib/guestSession";
 
 function HomeContent() {
   const router = useRouter();
@@ -71,6 +72,11 @@ function HomeContent() {
   }, [openAuthPrompt]);
 
   const formatPin = (value: string) => {
+    const trimmed = value.trim();
+    // Nếu người dùng nhập/dán ID phòng (UUID hoặc link có chữ cái), giữ nguyên không xóa ký tự
+    if (/[a-zA-Z/]/.test(trimmed)) {
+      return trimmed;
+    }
     const digits = value.replace(/\D/g, "").slice(0, 6);
     if (digits.length <= 3) return digits;
     return digits.slice(0, 3) + " - " + digits.slice(3);
@@ -79,47 +85,24 @@ function HomeContent() {
   const handleJoinByPin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setPinError("");
-    const cleanPin = pin.replace(/\D/g, "");
 
-    if (!isUserLoggedIn()) {
-      openAuthPrompt(
-        "tham gia phòng chơi",
-        cleanPin.length >= 4 ? `/play/${cleanPin}` : "/play"
-      );
-      return;
-    }
-
-    if (cleanPin.length < 4) {
-      setPinError("Vui lòng nhập mã PIN phòng (4–6 chữ số) trước khi bấm Vào Chơi.");
+    if (!pin.trim()) {
+      setPinError("Vui lòng nhập Mã PIN hoặc ID phòng trước khi bấm Vào Chơi.");
       pinInputRef.current?.focus();
       return;
     }
 
     setIsJoining(true);
     try {
-      const { api } = await import("@/lib/api");
-      const res = await api.get(`/rooms/pin/${cleanPin}`);
-      const room = res.data?.data;
-      const roomTheme = String(room?.gameType || room?.theme || room?.gameModeTheme || "CLASSIC").toUpperCase();
-      const multiGames = [
-        "HEX_CONQUEST",
-        "TOWER_DEFENSE",
-        "DRAGON_BOAT",
-        "RUNAWAY_TRAIN",
-        "ARTILLERY_DUEL",
-        "EDU_AMONG_US",
-        "QUIZ_BOMBERMAN",
-      ];
-      if (roomTheme === "NAVAL_WAR") {
-        router.push(`/rooms/${cleanPin}/naval`);
-      } else if (multiGames.includes(roomTheme)) {
-        router.push(`/rooms/${cleanPin}/multi-game?game=${encodeURIComponent(roomTheme)}`);
-      } else {
-        router.push(`/play/${cleanPin}`);
-      }
+      const { targetPath } = await resolveRoomByPinOrId(pin);
+      router.push(targetPath);
     } catch (err: any) {
       setIsJoining(false);
-      setPinError(err.response?.data?.message || "Không tìm thấy phòng chơi với mã PIN này.");
+      setPinError(
+        err.response?.data?.message ||
+          err?.message ||
+          "Không tìm thấy phòng chơi với mã PIN / ID này."
+      );
     }
   };
 
@@ -225,13 +208,12 @@ function HomeContent() {
                     htmlFor="pin-input-home"
                     className="block text-[11px] font-black text-[#6366F1] uppercase tracking-wider mb-2 text-center"
                   >
-                    NHẬP MÃ PHÒNG PIN
+                    NHẬP MÃ PIN HOẶC ID PHÒNG (KHÔNG CẦN ĐĂNG NHẬP)
                   </label>
                   <input
                     ref={pinInputRef}
                     id="pin-input-home"
                     type="text"
-                    inputMode="numeric"
                     autoComplete="off"
                     value={pin}
                     onChange={(e) => {
@@ -239,8 +221,8 @@ function HomeContent() {
                       if (pinError) setPinError("");
                     }}
                     placeholder="000 - 000"
-                    maxLength={9}
-                    className="w-full text-center py-3.5 sm:py-4 bg-[#F8FAFC] border-2 border-indigo-100/90 rounded-2xl font-heading font-black text-3xl sm:text-4xl tracking-widest text-[#6366F1] placeholder:text-slate-300 outline-none focus:bg-white focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-100 transition-all shadow-inner"
+                    maxLength={120}
+                    className="w-full text-center py-3.5 sm:py-4 px-3 bg-[#F8FAFC] border-2 border-indigo-100/90 rounded-2xl font-heading font-black text-2xl sm:text-4xl tracking-widest text-[#6366F1] placeholder:text-slate-300 outline-none focus:bg-white focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-100 transition-all shadow-inner"
                   />
                 </div>
 

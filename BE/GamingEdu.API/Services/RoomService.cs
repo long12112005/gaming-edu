@@ -54,6 +54,7 @@ public interface IRoomService
     Task RecordCircuitConnectResultAsync(Guid roomId, Guid slideId, Guid roomPlayerId, string nickname, string? avatarUrl, bool isFullCircuit, int correctWires, int totalWires, List<bool> wireResults, int responseTimeMs, int scoreAwarded);
     Task<RoomDetailedReportDto> GetRoomDetailedReportAsync(Guid roomId, Guid hostId);
     Task<RoomDto> UpdateTournamentSettingsAsync(Guid roomId, Guid hostId, UpdateTournamentSettingsRequest request);
+    Task<DateTime?> SetRoomDurationAsync(Guid roomId, Guid hostId, int? durationMinutes);
     Task CloseRoomAsync(Guid roomId, Guid hostId);
     Task BroadcastRoomTerminationAsync(Room room, bool isDisbanded, string message);
     Task<List<object>> GetRoomActivePlayersAsync(Guid roomId);
@@ -188,44 +189,79 @@ public class RoomService : IRoomService
             ?? throw new KeyNotFoundException(
                 $"Phòng có mã PIN '{request.PinCode}' không tồn tại hoặc đã kết thúc.");
 
-        if (room.Mode == "ASYNC_TOURNAMENT" && room.EndTime.HasValue && room.EndTime.Value < DateTime.UtcNow)
+        if (room.EndTime.HasValue && room.EndTime.Value <= DateTime.UtcNow)
         {
-            throw new InvalidOperationException("Giải đấu này đã hết thời hạn tham gia.");
+            room.Status = "FINISHED";
+            room.IsEarlyFinished = true;
+            await _db.SaveChangesAsync();
+            throw new InvalidOperationException("Phòng thi này đã hết thời gian tồn tại và đã đóng.");
         }
 
-        // Resolve user if not provided
+        // Chỉ gắn userId khi người chơi thực sự đăng nhập (không gộp tài khoản khách theo trùng tên)
         if (!userId.HasValue && request.UserId.HasValue)
         {
             userId = request.UserId.Value;
         }
-        else if (!userId.HasValue)
+
+        var trimmedNickname = string.IsNullOrWhiteSpace(request.Nickname)
+            ? "Khách"
+            : request.Nickname.Trim();
+
+        // Tách riêng từng phiên người chơi khách: chỉ khớp lại cùng một PlayerId của thiết bị/tab đó
+        // hoặc cùng UserId nếu là tài khoản đã đăng nhập (TUYỆT ĐỐI không gộp chung theo Nickname)
+        RoomPlayer? existingPlayer = null;
+        if (request.PlayerId.HasValue && request.PlayerId.Value != Guid.Empty)
         {
-            var matchedUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Nickname == request.Nickname.Trim());
-            if (matchedUser != null)
-            {
-                userId = matchedUser.Id;
-            }
+            existingPlayer = await _db.RoomPlayers
+                .FirstOrDefaultAsync(rp => rp.RoomId == room.Id && rp.Id == request.PlayerId.Value);
+        }
+        if (existingPlayer == null && userId.HasValue)
+        {
+            existingPlayer = await _db.RoomPlayers
+                .FirstOrDefaultAsync(rp => rp.RoomId == room.Id && rp.UserId == userId.Value);
         }
 
-        // Prevent duplicate join (same user or nickname in same room)
-        var existingPlayer = await _db.RoomPlayers
-            .FirstOrDefaultAsync(rp => rp.RoomId == room.Id && ((userId.HasValue && rp.UserId == userId) || rp.Nickname == request.Nickname.Trim()));
         if (existingPlayer != null)
         {
+            bool updated = false;
             if (userId.HasValue && existingPlayer.UserId == null)
             {
                 existingPlayer.UserId = userId.Value;
+                updated = true;
+            }
+            if (!string.IsNullOrWhiteSpace(trimmedNickname) && existingPlayer.Nickname != trimmedNickname)
+            {
+                existingPlayer.Nickname = trimmedNickname;
+                updated = true;
+            }
+            if (!string.IsNullOrWhiteSpace(request.AvatarUrl) && existingPlayer.AvatarUrl != request.AvatarUrl)
+            {
+                existingPlayer.AvatarUrl = request.AvatarUrl;
+                updated = true;
+            }
+            if (updated)
+            {
                 await _db.SaveChangesAsync();
             }
             return (room, existingPlayer);
         }
 
+        Guid assignedPlayerId = Guid.NewGuid();
+        if (request.PlayerId.HasValue && request.PlayerId.Value != Guid.Empty)
+        {
+            bool idTaken = await _db.RoomPlayers.AnyAsync(rp => rp.Id == request.PlayerId.Value);
+            if (!idTaken)
+            {
+                assignedPlayerId = request.PlayerId.Value;
+            }
+        }
+
         var player = new RoomPlayer
         {
-            Id         = Guid.NewGuid(),
+            Id         = assignedPlayerId,
             RoomId     = room.Id,
             UserId     = userId,
-            Nickname   = request.Nickname.Trim(),
+            Nickname   = trimmedNickname,
             AvatarUrl  = request.AvatarUrl,
             TotalScore = 0,
             JoinedAt   = DateTime.UtcNow,
@@ -812,19 +848,29 @@ public class RoomService : IRoomService
         if (room is null) return null;
 
         RoomPlayer? player = null;
-        if (playerId.HasValue)
+        if (playerId.HasValue && playerId.Value != Guid.Empty)
         {
             player = await _db.RoomPlayers.FirstOrDefaultAsync(p => p.Id == playerId.Value && p.RoomId == room.Id);
         }
-        if (player is null && !string.IsNullOrWhiteSpace(nickname))
+        if (player is null && userId.HasValue)
         {
-            player = await _db.RoomPlayers.FirstOrDefaultAsync(p => p.Nickname == nickname.Trim() && p.RoomId == room.Id);
+            player = await _db.RoomPlayers.FirstOrDefaultAsync(p => p.UserId == userId.Value && p.RoomId == room.Id);
         }
         if (player is null) return null;
 
+        bool changed = false;
         if (userId.HasValue && player.UserId == null)
         {
             player.UserId = userId.Value;
+            changed = true;
+        }
+        if (!string.IsNullOrWhiteSpace(nickname) && player.Nickname != nickname.Trim())
+        {
+            player.Nickname = nickname.Trim();
+            changed = true;
+        }
+        if (changed)
+        {
             await _db.SaveChangesAsync();
         }
 
@@ -845,7 +891,8 @@ public class RoomService : IRoomService
             theme,
             hp,
             100,
-            isEliminated
+            isEliminated,
+            player.AvatarUrl
         );
     }
 
@@ -1241,6 +1288,56 @@ public class RoomService : IRoomService
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
+    }
+
+    public async Task<DateTime?> SetRoomDurationAsync(Guid roomId, Guid hostId, int? durationMinutes)
+    {
+        var room = await _db.Rooms.FindAsync(roomId)
+            ?? throw new KeyNotFoundException("Không tìm thấy phòng.");
+
+        var user = await _db.Users.FindAsync(hostId);
+        bool isAdmin = user?.IsAdmin ?? false;
+        if (!isAdmin && room.HostId != hostId)
+            throw new UnauthorizedAccessException("Bạn không phải chủ phòng này.");
+
+        if (room.Status == "FINISHED")
+            throw new InvalidOperationException("Phòng đã kết thúc.");
+
+        if (durationMinutes.HasValue && durationMinutes.Value > 0)
+        {
+            room.EndTime = DateTime.UtcNow.AddMinutes(durationMinutes.Value);
+        }
+        else
+        {
+            room.EndTime = null;
+        }
+
+        // Lưu thêm durationMinutes vào GameSettings để đồng bộ hiển thị lựa chọn của Host khi tải lại trang
+        var settingsDict = new Dictionary<string, object>();
+        if (!string.IsNullOrWhiteSpace(room.GameSettings))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(room.GameSettings);
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (prop.Name == "durationMinutes") continue;
+                    settingsDict[prop.Name] = prop.Value.ValueKind switch
+                    {
+                        JsonValueKind.Number when prop.Value.TryGetInt32(out var n) => n,
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => prop.Value.ToString()
+                    };
+                }
+            }
+            catch { }
+        }
+        settingsDict["durationMinutes"] = durationMinutes.HasValue && durationMinutes.Value > 0 ? durationMinutes.Value : 0;
+        room.GameSettings = JsonSerializer.Serialize(settingsDict);
+
+        await _db.SaveChangesAsync();
+        return room.EndTime;
     }
 
     // ── CLOSE ROOM & REAL-TIME BROADCAST ───────────────────────────────

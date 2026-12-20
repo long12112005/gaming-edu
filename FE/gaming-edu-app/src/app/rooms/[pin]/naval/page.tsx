@@ -43,15 +43,32 @@ import { NavalLogAndLeaderboard } from "@/components/naval/NavalLogAndLeaderboar
 import { NAVAL_ASSETS } from "@/lib/navalAssets";
 import { navalSounds } from "@/lib/navalSoundEffects";
 import { api } from "@/lib/api";
+import GuestRoomSetupModal from "@/components/common/GuestRoomSetupModal";
+import {
+  getLoggedInAccount,
+  getGuestRoomProfile,
+  saveGuestRoomProfile,
+  clearGuestRoomProfile,
+  generateGuestUuid,
+  GUEST_AVATAR_PRESETS,
+  GuestRoomProfile,
+} from "@/lib/guestSession";
 
 export default function NavalWarGamePage({ params }: { params: Promise<{ pin: string }> }) {
   const unwrappedParams = use(params);
   const pin = unwrappedParams.pin;
   const router = useRouter();
 
-  // Authentication & Room Identity
+  // Authentication & Room Identity (tách riêng theo từng Tab/Thiết bị qua sessionStorage)
+  const loggedInAccount = getLoggedInAccount();
+  const [guestProfile, setGuestProfile] = useState<GuestRoomProfile | null>(() =>
+    pin === "SOLO" ? null : getGuestRoomProfile(pin)
+  );
+  const [isEditingGuestProfile, setIsEditingGuestProfile] = useState<boolean>(false);
+  const [roomFetchDone, setRoomFetchDone] = useState<boolean>(pin === "SOLO");
   const [playerId, setPlayerId] = useState<string>("");
   const [nickname, setNickname] = useState<string>("Thuyền Trưởng");
+  const [avatarUrl, setAvatarUrl] = useState<string>(GUEST_AVATAR_PRESETS[0].url);
   const [isHost, setIsHost] = useState<boolean>(false);
   const [roomData, setRoomData] = useState<any>(null);
   const [hasJoinedTeam, setHasJoinedTeam] = useState<boolean>(false);
@@ -61,6 +78,9 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
   const [copiedPin, setCopiedPin] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [roomDurationMinutes, setRoomDurationMinutes] = useState<number | null>(null);
+  const [roomAutoCloseAt, setRoomAutoCloseAt] = useState<string | null>(null);
+  const [roomRemainingSeconds, setRoomRemainingSeconds] = useState<number | null>(null);
 
   // Tactical skill selection mode: NORMAL | RADAR | SHIELD | PRECISION
   const [skillMode, setSkillMode] = useState<"NORMAL" | "RADAR" | "SHIELD" | "PRECISION">("NORMAL");
@@ -115,27 +135,27 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
     endMatchEarly,
   } = useNavalWarHub(pin);
 
-  // Load player credentials and room data
+  // Load player credentials and room data (không dùng Cookie dùng chung cho khách)
   useEffect(() => {
-    const storedPlayerId = Cookies.get("guest_player_id") || Cookies.get("player_id") || "";
-    const storedNickname = Cookies.get("guest_nickname") || Cookies.get("nickname") || "Thuyền Trưởng";
-    const userJson = Cookies.get("user");
+    const account = getLoggedInAccount();
+    const existingGuest = pin === "SOLO" ? null : getGuestRoomProfile(pin);
+    const currentUserId = account?.id || null;
 
-    let currentUserId: string | null = null;
-    let effectiveNickname = storedNickname;
-    if (userJson) {
-      try {
-        const u = JSON.parse(userJson);
-        if (u.id) currentUserId = u.id;
-        if (u.nickname) {
-          effectiveNickname = u.nickname;
-          setNickname(u.nickname);
-        }
-      } catch {}
-    }
+    const storedAuthTabId =
+      typeof window !== "undefined"
+        ? window.sessionStorage.getItem(`naval_joined_player_${pin}`) || ""
+        : "";
+    const resolvedPlayerId = account
+      ? storedAuthTabId || account.id
+      : existingGuest?.playerId || "";
+    const effectiveNickname =
+      account?.nickname || existingGuest?.nickname || "Thuyền Trưởng";
+    const effectiveAvatar =
+      account?.avatarUrl || existingGuest?.avatarUrl || GUEST_AVATAR_PRESETS[0].url;
 
-    setPlayerId(storedPlayerId);
+    setPlayerId(resolvedPlayerId);
     setNickname(effectiveNickname);
+    setAvatarUrl(effectiveAvatar);
 
     // Nếu là chế độ Chơi Thử 1 Người (SOLO) thì nạp bộ câu hỏi mẫu trực tiếp
     if (pin === "SOLO") {
@@ -245,6 +265,14 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
           if (hostMatch) {
             setIsHost(true);
           }
+          const validatedGuest = getGuestRoomProfile(pin, room.id);
+          setGuestProfile(validatedGuest);
+          if (!currentUserId && validatedGuest) {
+            setPlayerId(validatedGuest.playerId);
+            setNickname(validatedGuest.nickname);
+            setAvatarUrl(validatedGuest.avatarUrl);
+          }
+          setRoomFetchDone(true);
 
           // Fetch full quiz slides with options
           const quizId = room.quizId || room.quiz_id;
@@ -277,6 +305,7 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
       })
       .catch((err) => {
         console.warn("Could not fetch room details from API:", err);
+        setRoomFetchDone(true);
       });
   }, [pin]);
 
@@ -345,12 +374,19 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
       return;
     }
 
-    const validId = playerId || crypto.randomUUID();
+    const validId = playerId || guestProfile?.playerId || generateGuestUuid();
     setPlayerId(validId);
-    Cookies.set("guest_player_id", validId, { expires: 1 });
-    Cookies.set("guest_nickname", nickname, { expires: 1 });
+    if (!loggedInAccount) {
+      const synced = saveGuestRoomProfile(pin, {
+        playerId: validId,
+        nickname,
+        avatarUrl,
+        roomId: roomData?.id,
+      });
+      setGuestProfile(synced);
+    }
 
-    joinNavalRoom(pin, validId, team, nickname);
+    joinNavalRoom(pin, validId, team, nickname, avatarUrl);
     setHasJoinedTeam(true);
   };
 
@@ -453,12 +489,92 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
     navalSounds.isMuted = nextMute;
   };
 
+  useEffect(() => {
+    if (roomData?.endTime) {
+      setRoomAutoCloseAt(roomData.endTime);
+    }
+  }, [roomData?.endTime]);
+
+  useEffect(() => {
+    if (!roomAutoCloseAt || isRoomClosed) {
+      setRoomRemainingSeconds(null);
+      return;
+    }
+    const tick = () => {
+      const sec = Math.max(0, Math.floor((new Date(roomAutoCloseAt).getTime() - Date.now()) / 1000));
+      setRoomRemainingSeconds(sec);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [roomAutoCloseAt, isRoomClosed]);
+
+  const handleSelectNavalDuration = async (minutes: number | null) => {
+    setRoomDurationMinutes(minutes);
+    if (roomData?.id && pin !== "SOLO") {
+      try {
+        const res = await api.put(`/rooms/${roomData.id}/duration`, { durationMinutes: minutes });
+        setRoomAutoCloseAt(res.data?.data?.endTime || null);
+      } catch {}
+    }
+  };
+
   const currentSlide = slides[currentSlideIndex] || null;
   const totalJoinedPlayers = lobbyState.teamACount + lobbyState.teamBCount;
   const canStartMatch = isHost;
   const teamDiff = Math.abs(lobbyState.teamACount - lobbyState.teamBCount);
   const isSpectatorMode = isHost && myTeamSide !== "TEAM_A" && myTeamSide !== "TEAM_B";
   const isMyTeamTurn = Boolean(!currentTurnTeam || myTeamSide === currentTurnTeam);
+
+  useEffect(() => {
+    if (isRoomClosed && pin !== "SOLO" && typeof window !== "undefined") {
+      clearGuestRoomProfile(pin);
+      window.sessionStorage.removeItem(`naval_joined_player_${pin}`);
+    }
+  }, [isRoomClosed, pin]);
+
+  if (
+    pin !== "SOLO" &&
+    roomFetchDone &&
+    !isHost &&
+    !loggedInAccount &&
+    (!guestProfile?.confirmed || isEditingGuestProfile) &&
+    !isRoomClosed
+  ) {
+    return (
+      <GuestRoomSetupModal
+        pinCode={pin}
+        quizTitle={roomData?.quizTitle || roomData?.title}
+        gameModeLabel="⚓ Hải Chiến Tri Thức"
+        initialNickname={guestProfile?.nickname || ""}
+        initialAvatarUrl={guestProfile?.avatarUrl}
+        submitLabel={guestProfile?.confirmed ? "Cập Nhật Thuyền Trưởng" : "Tiếp Tục Chọn Hạm Đội"}
+        onConfirm={({ nickname: chosenName, avatarUrl: chosenAvatar }) => {
+          const saved = saveGuestRoomProfile(pin, {
+            playerId: guestProfile?.playerId || playerId || undefined,
+            nickname: chosenName,
+            avatarUrl: chosenAvatar,
+            roomId: roomData?.id,
+          });
+          setGuestProfile(saved);
+          setPlayerId(saved.playerId);
+          setNickname(saved.nickname);
+          setAvatarUrl(saved.avatarUrl);
+          setIsEditingGuestProfile(false);
+          if (hasJoinedTeam && (myTeamSide === "TEAM_A" || myTeamSide === "TEAM_B")) {
+            joinNavalRoom(pin, saved.playerId, myTeamSide, saved.nickname, saved.avatarUrl);
+          }
+        }}
+        onCancel={() => {
+          if (guestProfile?.confirmed) {
+            setIsEditingGuestProfile(false);
+          } else {
+            router.push("/play");
+          }
+        }}
+      />
+    );
+  }
 
   return (
     <div
@@ -490,6 +606,22 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
 
         {/* User Role & Team Badge */}
         <div className="flex items-center gap-3">
+          {roomRemainingSeconds !== null && (
+            <div
+              className={`px-2.5 py-1 rounded-full text-xs font-bold border flex items-center gap-1 ${
+                roomRemainingSeconds <= 60
+                  ? "bg-rose-500/20 text-rose-300 border-rose-400/50 animate-pulse"
+                  : "bg-amber-500/15 text-amber-300 border-amber-400/40"
+              }`}
+            >
+              <span>⏳ Tự đóng:</span>
+              <span className="font-mono">
+                {String(Math.floor(roomRemainingSeconds / 60)).padStart(2, "0")}:
+                {String(roomRemainingSeconds % 60).padStart(2, "0")}
+              </span>
+            </div>
+          )}
+
           {isHost ? (
             <div className="px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 bg-indigo-500/20 text-indigo-300 border-indigo-400/40">
               <Radio className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
@@ -624,13 +756,48 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
                       </span>
                     </div>
 
-                    {/* Start Match Button */}
-                    <div className="flex flex-col gap-2 items-center sm:items-start">
+                    {/* Start Match Button & Room Lifetime Presets */}
+                    <div className="flex flex-col gap-2.5 items-center sm:items-start">
+                      <div className="flex flex-col gap-1.5 w-full">
+                        <span className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+                          ⏱️ Thời gian phòng tồn tại:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[
+                            { label: "15p", value: 15 },
+                            { label: "30p", value: 30 },
+                            { label: "60p", value: 60 },
+                            { label: "Không giới hạn", value: null },
+                          ].map((opt) => (
+                            <button
+                              key={String(opt.value)}
+                              type="button"
+                              onClick={() => handleSelectNavalDuration(opt.value)}
+                              className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                                roomDurationMinutes === opt.value
+                                  ? "bg-cyan-400 text-slate-950 border-cyan-300 shadow"
+                                  : "bg-slate-800/90 text-slate-300 border-slate-700 hover:border-cyan-400/50"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
                       <button
                         type="button"
                         disabled={!canStartMatch}
-                        onClick={() => {
+                        onClick={async () => {
                           if (canStartMatch) {
+                            if (roomData?.id && pin !== "SOLO") {
+                              try {
+                                const dRes = await api.put(`/rooms/${roomData.id}/duration`, {
+                                  durationMinutes: roomDurationMinutes,
+                                });
+                                setRoomAutoCloseAt(dRes.data?.data?.endTime || null);
+                              } catch {}
+                            }
                             if (totalJoinedPlayers === 0 && myTeamSide !== "TEAM_A" && myTeamSide !== "TEAM_B") {
                               handleJoinTeam("TEAM_A");
                             }
@@ -729,9 +896,27 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
                 <h2 className="text-2xl font-black text-white uppercase tracking-wider mb-2">
                   Chọn Hạm Đội Tham Chiến
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-400 mb-6">
+                <p className="text-xs sm:text-sm text-slate-400 mb-4">
                   Hãy chọn một phe và cùng đồng đội tiêu diệt 5 chiến hạm của đối phương bằng tri thức!
                 </p>
+
+                <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-slate-800/90 border border-slate-700 mb-5">
+                  <img
+                    src={avatarUrl}
+                    alt={nickname}
+                    className="w-8 h-8 rounded-xl bg-white p-0.5 object-contain"
+                  />
+                  <span className="text-xs sm:text-sm font-black text-white">{nickname}</span>
+                  {!loggedInAccount && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingGuestProfile(true)}
+                      className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 underline ml-1 cursor-pointer"
+                    >
+                      Đổi Tên / Icon
+                    </button>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Team A Option */}

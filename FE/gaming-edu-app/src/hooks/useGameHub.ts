@@ -236,6 +236,7 @@ export interface RoomInfoPayload {
   playerId?: string;
   roomPlayerId?: string;
   playerNickname?: string;
+  avatarUrl?: string;
   status?: string;
   isLocked?: boolean;
   mode?: string;
@@ -404,7 +405,16 @@ export function useGameHub() {
         joinedAt: player.joinedAt || player.JoinedAt || new Date().toISOString(),
       };
       setPlayers((prev) => {
-        if (prev.find((p) => p.playerId === normalized.playerId)) return prev;
+        const existingIdx = prev.findIndex((p) => p.playerId === normalized.playerId);
+        if (existingIdx >= 0) {
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...updated[existingIdx],
+            nickname: normalized.nickname,
+            avatarUrl: normalized.avatarUrl || updated[existingIdx].avatarUrl,
+          };
+          return updated;
+        }
         return [...prev, normalized];
       });
     });
@@ -657,12 +667,27 @@ export function useGameHub() {
   }, [countdown]);
 
   // ── Actions ──
-  // Tham gia phòng với tư cách Thí sinh
-  const joinRoom = useCallback(async (pinCode: string, nickname?: string, avatarUrl?: string, userId?: string) => {
-    if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
-      await connectionRef.current.invoke("JoinRoom", { pinCode, nickname, avatarUrl, userId });
-    }
-  }, []);
+  // Tham gia phòng với tư cách Thí sinh (mỗi khách có playerId riêng biệt theo phiên tab/thiết bị)
+  const joinRoom = useCallback(
+    async (
+      pinCode: string,
+      nickname?: string,
+      avatarUrl?: string,
+      userId?: string,
+      playerId?: string
+    ) => {
+      if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
+        await connectionRef.current.invoke("JoinRoom", {
+          pinCode,
+          nickname,
+          avatarUrl,
+          userId,
+          playerId,
+        });
+      }
+    },
+    []
+  );
 
   // Tham gia phòng với tư cách Host
   const hostJoinRoom = useCallback(async (pinCode: string) => {
@@ -736,11 +761,20 @@ export function useGameHub() {
     }
   }, []);
 
-  const rejoinRoom = useCallback(async (pinCode: string, playerId?: string, nickname?: string) => {
-    if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
-      await connectionRef.current.invoke("RejoinRoom", pinCode, playerId, nickname);
-    }
-  }, []);
+  const rejoinRoom = useCallback(
+    async (pinCode: string, playerId?: string, nickname?: string, avatarUrl?: string) => {
+      if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
+        await connectionRef.current.invoke(
+          "RejoinRoom",
+          pinCode,
+          playerId,
+          nickname,
+          avatarUrl || null
+        );
+      }
+    },
+    []
+  );
 
   const getSlideDistribution = useCallback(async (roomId: string, slideId: string) => {
     if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {

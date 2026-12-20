@@ -130,6 +130,7 @@ public class GameHub : Hub
                 Status     = room.Status,
                 QuizId     = room.QuizId,
                 PlayerNickname = player.Nickname,
+                AvatarUrl  = player.AvatarUrl,
                 TotalScore = player.TotalScore,
                 Theme      = theme,
                 EndTime    = room.EndTime,
@@ -187,7 +188,7 @@ public class GameHub : Hub
     // ── REJOIN ROOM (FAULT TOLERANCE / RECOVERY) ────────────────────────
     // Cho phép người chơi rớt mạng / F5 kết nối lại phòng
     // ═══════════════════════════════════════════════════════════════════
-    public async Task RejoinRoom(string pinCode, Guid? playerId, string? nickname)
+    public async Task RejoinRoom(string pinCode, Guid? playerId, string? nickname, string? avatarUrl = null)
     {
         try
         {
@@ -195,8 +196,8 @@ public class GameHub : Hub
             var playerData = await _roomService.RejoinRoomPlayerAsync(pinCode, playerId, nickname, userId);
             if (playerData is null)
             {
-                // Fallback: nếu phòng vẫn WAITING thì gọi JoinRoom thông thường
-                await JoinRoom(new JoinRoomRequest(pinCode, nickname ?? "Player", null, userId));
+                // Fallback: gọi JoinRoom với đúng playerId riêng của thiết bị/tab
+                await JoinRoom(new JoinRoomRequest(pinCode, nickname ?? "Khách", avatarUrl, userId, playerId));
                 return;
             }
 
@@ -245,6 +246,7 @@ public class GameHub : Hub
                 playerData.Mode,
                 playerData.Status,
                 playerData.PlayerNickname,
+                playerData.AvatarUrl,
                 playerData.TotalScore,
                 playerData.Rank,
                 playerData.Theme,
@@ -334,6 +336,7 @@ public class GameHub : Hub
                 Status   = room.Status,
                 IsLocked = LockedRooms.Contains(room.PinCode),
                 Theme    = hostTheme,
+                EndTime  = room.EndTime,
             });
 
             if (room.Status == "PLAYING" && room.Mode != "ASYNC_TOURNAMENT")
@@ -423,6 +426,7 @@ public class GameHub : Hub
             {
                 RoomId  = roomId,
                 Mode    = room.Mode,
+                EndTime = room.EndTime,
                 Message = "Trò chơi bắt đầu!",
             });
 

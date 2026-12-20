@@ -658,8 +658,11 @@ export function useNavalWarHub(pinCode?: string) {
             });
           }
 
-          // Tự động khôi phục trạng thái tác chiến nếu đã có thông tin người chơi (F5)
-          const storedPlayerId = Cookies.get("guest_player_id") || Cookies.get("player_id");
+          // Tự động khôi phục trạng thái tác chiến theo đúng tab hiện tại (sessionStorage) khi F5
+          const storedPlayerId =
+            typeof window !== "undefined" && pinCode
+              ? window.sessionStorage.getItem(`naval_joined_player_${pinCode}`)
+              : null;
           if (pinCode && storedPlayerId) {
             conn.invoke("ReconnectRoom", pinCode, storedPlayerId).catch((err) => {
               console.warn("Auto-reconnect failed:", err);
@@ -701,9 +704,25 @@ export function useNavalWarHub(pinCode?: string) {
   }, []);
 
   const joinNavalRoom = useCallback(
-    async (pin: string, playerId: string, teamSide: string, nickname?: string) => {
+    async (
+      pin: string,
+      playerId: string,
+      teamSide: string,
+      nickname?: string,
+      avatarUrl?: string
+    ) => {
+      if (typeof window !== "undefined" && pin && playerId && teamSide !== "HOST") {
+        window.sessionStorage.setItem(`naval_joined_player_${pin}`, playerId);
+      }
       if (connectionRef.current && connectionRef.current.state === signalR.HubConnectionState.Connected) {
-        await connectionRef.current.invoke("JoinNavalRoom", pin, playerId, teamSide, nickname || null);
+        await connectionRef.current.invoke(
+          "JoinNavalRoom",
+          pin,
+          playerId,
+          teamSide,
+          nickname || null,
+          avatarUrl || null
+        );
       }
     },
     []

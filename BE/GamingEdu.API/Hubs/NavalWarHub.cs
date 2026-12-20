@@ -79,7 +79,7 @@ public class NavalWarHub : Hub
     /// Người chơi tham gia phòng Hải Chiến và phân chia vào đội TEAM_A hoặc TEAM_B.
     /// Giới hạn tối đa 25 người/đội.
     /// </summary>
-    public async Task JoinNavalRoom(string pinCode, Guid playerId, string teamSide, string? nickname = null)
+    public async Task JoinNavalRoom(string pinCode, Guid playerId, string teamSide, string? nickname = null, string? avatarUrl = null)
     {
         try
         {
@@ -156,14 +156,22 @@ public class NavalWarHub : Hub
                 }
             }
 
-            // Xác định nickname hợp lệ
+            // Xác định nickname và avatar hợp lệ
             string effectiveNickname = !string.IsNullOrWhiteSpace(nickname) ? nickname.Trim() : "Thuyền Trưởng";
+            string? effectiveAvatar = !string.IsNullOrWhiteSpace(avatarUrl) ? avatarUrl.Trim() : null;
             if (userId.HasValue)
             {
                 var userObj = await _db.Users.FindAsync(userId.Value);
-                if (userObj != null && !string.IsNullOrWhiteSpace(userObj.Nickname))
+                if (userObj != null)
                 {
-                    effectiveNickname = userObj.Nickname;
+                    if (!string.IsNullOrWhiteSpace(userObj.Nickname))
+                    {
+                        effectiveNickname = userObj.Nickname;
+                    }
+                    if (string.IsNullOrWhiteSpace(effectiveAvatar) && !string.IsNullOrWhiteSpace(userObj.AvatarUrl))
+                    {
+                        effectiveAvatar = userObj.AvatarUrl;
+                    }
                 }
             }
             else if (string.IsNullOrWhiteSpace(nickname) && playerId != Guid.Empty)
@@ -174,12 +182,16 @@ public class NavalWarHub : Hub
             // Nếu người chơi chưa có bản ghi trong phòng, tạo mới
             if (player == null)
             {
+                bool idExistsElsewhere = playerId != Guid.Empty &&
+                    await _db.RoomPlayers.AnyAsync(rp => rp.Id == playerId && rp.RoomId != room.Id);
+
                 player = new RoomPlayer
                 {
-                    Id = (playerId != Guid.Empty ? playerId : Guid.NewGuid()),
+                    Id = (playerId != Guid.Empty && !idExistsElsewhere) ? playerId : Guid.NewGuid(),
                     RoomId = room.Id,
                     UserId = userId,
                     Nickname = effectiveNickname,
+                    AvatarUrl = effectiveAvatar,
                     TeamSide = normalizedTeam,
                     TotalScore = 0,
                     JoinedAt = DateTime.UtcNow
@@ -193,6 +205,10 @@ public class NavalWarHub : Hub
                 if (!string.IsNullOrWhiteSpace(nickname))
                 {
                     player.Nickname = nickname.Trim();
+                }
+                if (!string.IsNullOrWhiteSpace(effectiveAvatar))
+                {
+                    player.AvatarUrl = effectiveAvatar;
                 }
                 await _db.SaveChangesAsync();
             }

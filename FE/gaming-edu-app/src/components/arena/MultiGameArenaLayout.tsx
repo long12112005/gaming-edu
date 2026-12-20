@@ -62,6 +62,7 @@ interface MultiGameArenaLayoutProps {
   pin: string;
   playerId: string;
   nickname: string;
+  avatarUrl?: string;
   isHost: boolean;
   gameType: string;
   roomData?: any;
@@ -503,6 +504,39 @@ export default function MultiGameArenaLayout({
   const [localMatchStarted, setLocalMatchStarted] = useState<boolean>(isSoloPin);
   const [hasJoinedTeam, setHasJoinedTeam] = useState<boolean>(!gameMeta.isTeamGame);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [roomDurationMinutes, setRoomDurationMinutes] = useState<number | null>(null);
+  const [roomAutoCloseAt, setRoomAutoCloseAt] = useState<string | null>(roomData?.endTime || null);
+  const [roomRemainingSeconds, setRoomRemainingSeconds] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (roomData?.endTime) {
+      setRoomAutoCloseAt(roomData.endTime);
+    }
+  }, [roomData?.endTime]);
+
+  useEffect(() => {
+    if (!roomAutoCloseAt || isRoomClosed) {
+      setRoomRemainingSeconds(null);
+      return;
+    }
+    const tick = () => {
+      const sec = Math.max(0, Math.floor((new Date(roomAutoCloseAt).getTime() - Date.now()) / 1000));
+      setRoomRemainingSeconds(sec);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [roomAutoCloseAt, isRoomClosed]);
+
+  const handleSelectMultiDuration = async (minutes: number | null) => {
+    setRoomDurationMinutes(minutes);
+    if (!isSoloPin && roomData?.id) {
+      try {
+        const res = await api.put(`/rooms/${roomData.id}/duration`, { durationMinutes: minutes });
+        setRoomAutoCloseAt(res.data?.data?.endTime || null);
+      } catch {}
+    }
+  };
 
   const effectiveIsMatchStarted = isSoloPin || localMatchStarted || hubIsMatchStarted || roomData?.status === "PLAYING";
 
@@ -1671,6 +1705,14 @@ export default function MultiGameArenaLayout({
   };
 
   const handleStartMatchAction = async () => {
+    if (!isSoloPin && roomData?.id) {
+      try {
+        const dRes = await api.put(`/rooms/${roomData.id}/duration`, {
+          durationMinutes: roomDurationMinutes,
+        });
+        setRoomAutoCloseAt(dRes.data?.data?.endTime || null);
+      } catch {}
+    }
     setLocalMatchStarted(true);
     setLocalMatchEnded(null);
     if (!isSoloPin && isConnected) {
@@ -1827,6 +1869,22 @@ export default function MultiGameArenaLayout({
             {isSoundMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-cyan-400" />}
           </button>
 
+          {roomRemainingSeconds !== null && (
+            <div
+              className={`px-2.5 py-1 rounded-full text-xs font-bold border flex items-center gap-1 ${
+                roomRemainingSeconds <= 60
+                  ? "bg-rose-500/20 text-rose-300 border-rose-400/50 animate-pulse"
+                  : "bg-amber-500/15 text-amber-300 border-amber-400/40"
+              }`}
+            >
+              <Clock size={12} />
+              <span>
+                Tự đóng: {String(Math.floor(roomRemainingSeconds / 60)).padStart(2, "0")}:
+                {String(roomRemainingSeconds % 60).padStart(2, "0")}
+              </span>
+            </div>
+          )}
+
           {isHost && !isSoloPin && roomData?.id && (
             <button
               type="button"
@@ -1930,6 +1988,33 @@ export default function MultiGameArenaLayout({
                   </div>
 
                   <div className="flex flex-col gap-2.5 items-center sm:items-start">
+                    <div className="flex flex-col gap-1.5 w-full">
+                      <span className="text-[11px] font-bold text-cyan-300 uppercase tracking-wider">
+                        ⏱️ Thời gian phòng tồn tại:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: "15p", value: 15 },
+                          { label: "30p", value: 30 },
+                          { label: "60p", value: 60 },
+                          { label: "Không giới hạn", value: null },
+                        ].map((opt) => (
+                          <button
+                            key={String(opt.value)}
+                            type="button"
+                            onClick={() => handleSelectMultiDuration(opt.value)}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                              roomDurationMinutes === opt.value
+                                ? "bg-cyan-400 text-slate-950 border-cyan-300 shadow"
+                                : "bg-slate-800/90 text-slate-300 border-slate-700 hover:border-cyan-400/50"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <button
                       type="button"
                       onClick={handleStartMatchAction}
@@ -2083,9 +2168,17 @@ export default function MultiGameArenaLayout({
                       key={p.id || idx}
                       className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/30 flex items-center gap-2.5 text-xs font-bold text-cyan-100"
                     >
-                      <span className="w-6 h-6 rounded-lg bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-[11px] font-black text-cyan-300">
+                      <span className="w-6 h-6 rounded-lg bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-[11px] font-black text-cyan-300 shrink-0">
                         {idx + 1}
                       </span>
+                      <img
+                        src={
+                          p.avatarUrl ||
+                          `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(p.nickname || String(idx))}`
+                        }
+                        alt={p.nickname}
+                        className="w-7 h-7 rounded-full bg-cyan-950 border border-cyan-400/40 object-contain p-0.5 shrink-0"
+                      />
                       <span className="truncate">{p.nickname}</span>
                     </div>
                   ))}
@@ -2120,9 +2213,17 @@ export default function MultiGameArenaLayout({
                       key={p.id || idx}
                       className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 flex items-center gap-2.5 text-xs font-bold text-rose-100"
                     >
-                      <span className="w-6 h-6 rounded-lg bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-[11px] font-black text-rose-300">
+                      <span className="w-6 h-6 rounded-lg bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-[11px] font-black text-rose-300 shrink-0">
                         {idx + 1}
                       </span>
+                      <img
+                        src={
+                          p.avatarUrl ||
+                          `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(p.nickname || String(idx))}`
+                        }
+                        alt={p.nickname}
+                        className="w-7 h-7 rounded-full bg-rose-950 border border-rose-400/40 object-contain p-0.5 shrink-0"
+                      />
                       <span className="truncate">{p.nickname}</span>
                     </div>
                   ))}

@@ -232,9 +232,9 @@ public class RoomsController : ControllerBase
     }
 
     // POST /api/rooms/{id}/start
-    /// <summary>Start the room and transition status to PLAYING.</summary>
+    /// <summary>Start the room, optionally configuring room lifetime (15m / 30m / 60m / unlimited), and transition status to PLAYING.</summary>
     [HttpPost("{id:guid}/start")]
-    public async Task<IActionResult> StartRoom(Guid id)
+    public async Task<IActionResult> StartRoom(Guid id, [FromBody] SetRoomDurationRequest? request = null)
     {
         var userId = GetCurrentUserId();
         if (userId is null) return Unauthorized();
@@ -243,8 +243,42 @@ public class RoomsController : ControllerBase
         if (room is null) return NotFound(new ApiResponse<string>(false, "Không tìm thấy phòng.", null));
         if (room.HostId != userId.Value) return StatusCode(403, new ApiResponse<string>(false, "Bạn không phải chủ phòng này.", null));
 
+        DateTime? endTime = room.EndTime;
+        if (request is not null)
+        {
+            endTime = await _roomService.SetRoomDurationAsync(id, userId.Value, request.DurationMinutes);
+        }
+
         await _roomService.UpdateRoomStatusAsync(id, "PLAYING");
-        return Ok(new ApiResponse<string>(true, "Phòng đã bắt đầu thi đấu.", null));
+        return Ok(new ApiResponse<object>(true, "Phòng đã bắt đầu thi đấu.", new
+        {
+            roomId = id,
+            durationMinutes = request?.DurationMinutes,
+            endTime
+        }));
+    }
+
+    // PUT /api/rooms/{id}/duration
+    /// <summary>Cập nhật thời gian phòng tồn tại (15 / 30 / 60 phút hoặc null = Không giới hạn).</summary>
+    [HttpPut("{id:guid}/duration")]
+    public async Task<IActionResult> SetRoomDuration(Guid id, [FromBody] SetRoomDurationRequest request)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        try
+        {
+            var endTime = await _roomService.SetRoomDurationAsync(id, userId.Value, request.DurationMinutes);
+            return Ok(new ApiResponse<object>(true, "Đã cập nhật thời gian phòng tồn tại.", new
+            {
+                roomId = id,
+                durationMinutes = request.DurationMinutes,
+                endTime
+            }));
+        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new ApiResponse<string>(false, ex.Message, null)); }
+        catch (KeyNotFoundException ex) { return NotFound(new ApiResponse<string>(false, ex.Message, null)); }
+        catch (InvalidOperationException ex) { return BadRequest(new ApiResponse<string>(false, ex.Message, null)); }
     }
 
     // POST /api/rooms/{id}/finish

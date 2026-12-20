@@ -111,7 +111,7 @@ export function useMultiGameHub(pinCode?: string, playerId?: string) {
       if (data.playerId) {
         resolvedPlayerIdRef.current = data.playerId;
         if (typeof window !== "undefined" && pinCode) {
-          localStorage.setItem(`multi_player_${pinCode}`, data.playerId);
+          window.sessionStorage.setItem(`multi_player_${pinCode}`, data.playerId);
         }
       }
       setGameState(data.gameState);

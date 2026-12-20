@@ -266,6 +266,8 @@ export default function HostLobbyPage() {
     lockRoom: hubLockRoom,
     kickPlayer: hubKickPlayer,
     closeRoom: hubCloseRoom,
+    isRoomClosed,
+    roomClosedMessage,
     playersProgress,
     requestPlayersProgress,
   } = useGameHub();
@@ -336,6 +338,12 @@ export default function HostLobbyPage() {
   const [tempTimeLimit, setTempTimeLimit] = useState<number>(30);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
 
+  // Thời gian phòng tồn tại (15p / 30p / 60p / null = Không giới hạn)
+  const [roomDurationMinutes, setRoomDurationMinutes] = useState<number | null>(null);
+  const [roomAutoCloseAt, setRoomAutoCloseAt] = useState<string | null>(null);
+  const [roomRemainingSeconds, setRoomRemainingSeconds] = useState<number | null>(null);
+  const autoClosedTriggeredRef = useRef(false);
+
   // ── Init SignalR ─────────────────────────────────────────────────────────
   useEffect(() => {
     const token = Cookies.get("token");
@@ -373,6 +381,7 @@ export default function HostLobbyPage() {
           }
           if (room.endTime) {
             setTournamentEndTime(room.endTime);
+            setRoomAutoCloseAt(room.endTime);
             try {
               setTempEndTime(new Date(room.endTime).toISOString().slice(0, 16));
             } catch {}
@@ -484,6 +493,52 @@ export default function HostLobbyPage() {
 
   // Chủ phòng giữ quyền điều khiển xem câu hỏi thủ công (KHÔNG tự động nhảy câu khi thành viên trả lời xong)
 
+  useEffect(() => {
+    if ((roomInfo as any)?.endTime) {
+      setRoomAutoCloseAt((roomInfo as any).endTime);
+    }
+  }, [(roomInfo as any)?.endTime]);
+
+  // Đếm ngược thời gian tồn tại của phòng & tự động đóng phòng khi về 0s
+  useEffect(() => {
+    if (!roomAutoCloseAt || gameState === "FINISHED") {
+      setRoomRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const diffSec = Math.max(
+        0,
+        Math.floor((new Date(roomAutoCloseAt).getTime() - Date.now()) / 1000)
+      );
+      setRoomRemainingSeconds(diffSec);
+      if (diffSec <= 0 && !autoClosedTriggeredRef.current) {
+        autoClosedTriggeredRef.current = true;
+        api.post(`/rooms/${roomId}/close`).catch(() => {});
+        hubCloseRoom(roomId).catch(() => {});
+      }
+    };
+
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 1000);
+    return () => clearInterval(interval);
+  }, [roomAutoCloseAt, gameState, roomId, hubCloseRoom]);
+
+  const handleSelectRoomDuration = async (minutes: number | null) => {
+    setRoomDurationMinutes(minutes);
+    autoClosedTriggeredRef.current = false;
+    try {
+      const res = await api.put(`/rooms/${roomId}/duration`, {
+        durationMinutes: minutes,
+      });
+      const newEndTime = res.data?.data?.endTime || null;
+      setRoomAutoCloseAt(newEndTime);
+      setTournamentEndTime(newEndTime);
+    } catch (err) {
+      console.warn("Không thể lưu thời lượng phòng:", err);
+    }
+  };
+
   // ── Actions ──────────────────────────────────────────────────────────────
   const startGame = async () => {
     setActionError(null);
@@ -501,8 +556,16 @@ export default function HostLobbyPage() {
       }
     }
     setStarting(true);
+    autoClosedTriggeredRef.current = false;
     try {
-      await api.post(`/rooms/${roomId}/start`).catch(() => {});
+      const startRes = await api
+        .post(`/rooms/${roomId}/start`, {
+          durationMinutes: roomDurationMinutes,
+        })
+        .catch(() => null);
+      if (startRes?.data?.data && "endTime" in startRes.data.data) {
+        setRoomAutoCloseAt(startRes.data.data.endTime || null);
+      }
       await hubStartGame(roomId);
     } catch (e: any) {
       console.error("Lỗi bắt đầu phòng:", e);
@@ -665,6 +728,7 @@ export default function HostLobbyPage() {
           }
           totalPlayersCount={players.length}
           autoAdvanceSecondsLeft={null}
+          roomRemainingSeconds={roomRemainingSeconds}
           onNextSlide={nextSlide}
           onJumpToSlide={jumpToSlide}
           quizSlides={quizSlides}
@@ -820,6 +884,24 @@ export default function HostLobbyPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            {roomRemainingSeconds !== null && gameState !== "FINISHED" && (
+              <div
+                className={`px-3.5 py-2 rounded-2xl border-2 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-xs ${
+                  roomRemainingSeconds <= 60
+                    ? "bg-rose-50 border-rose-300 text-rose-700 animate-pulse"
+                    : "bg-amber-50 border-amber-300 text-amber-800"
+                }`}
+                title="Thời gian còn lại trước khi phòng tự động đóng"
+              >
+                <Clock size={16} />
+                <span>
+                  Tự đóng:{" "}
+                  {String(Math.floor(roomRemainingSeconds / 60)).padStart(2, "0")}:
+                  {String(roomRemainingSeconds % 60).padStart(2, "0")}
+                </span>
+              </div>
+            )}
+
             {gameState !== "FINISHED" && (
               <ActionButton
                 variant="danger"
@@ -863,6 +945,26 @@ export default function HostLobbyPage() {
       )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-8 relative z-10">
+        {isRoomClosed && (
+          <div className="bg-amber-50 border-2 border-amber-300 text-amber-950 p-4 rounded-2xl flex items-center justify-between gap-3 shadow-sm mb-6 animate-fade-in-up">
+            <div className="flex items-center gap-3">
+              <Clock className="text-amber-600 shrink-0" size={24} />
+              <div>
+                <p className="font-900 text-sm">Phòng Thi Đã Tự Động Đóng</p>
+                <p className="text-xs font-semibold text-amber-800 mt-0.5">
+                  {roomClosedMessage || "Phòng thi đã hết thời gian tồn tại và đã giải tán tất cả người chơi."}
+                </p>
+              </div>
+            </div>
+            <ActionButton
+              variant="primary"
+              onClick={() => router.push("/dashboard")}
+              label="Về Dashboard"
+              className="py-2 px-4 text-xs"
+            />
+          </div>
+        )}
+
         {/* Banner Thông Báo Lỗi SignalR / Thao Tác Bắt Đầu */}
         {(actionError || hubError) && (
           <div className="bg-rose-50 border-2 border-rose-300 text-rose-800 p-4 rounded-2xl flex items-center justify-between gap-3 shadow-sm mb-6 animate-fade-in-up">
@@ -1007,60 +1109,106 @@ export default function HostLobbyPage() {
               <div className="absolute bottom-0 left-0 w-64 h-64 bg-violet-400/10 rounded-full blur-3xl -z-0 pointer-events-none" />
             </div>
 
-            {/* Điều khiển Bắt Đầu & Khóa phòng */}
-            <div className="flex flex-wrap items-center justify-between bg-white rounded-[32px] border-4 border-gray-100 shadow-[4px_4px_16px_rgba(0,0,0,0.05)] px-8 py-6 gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 bg-blue-100 border-2 border-blue-200 rounded-[20px] flex items-center justify-center shadow-inner">
-                  <Users size={32} className="text-blue-600" />
+            {/* Điều khiển Thời Gian Tồn Tại, Bắt Đầu & Khóa phòng */}
+            <div className="bg-white rounded-[32px] border-4 border-gray-100 shadow-[4px_4px_16px_rgba(0,0,0,0.05)] px-8 py-6 space-y-5">
+              {/* Bộ Chọn 4 Mốc Thời Gian Phòng Tồn Tại */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-5 border-b-2 border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                    <Clock size={20} />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-gray-900">
+                      Thời gian phòng tồn tại (Tự động đóng phòng)
+                    </div>
+                    <div className="text-xs font-semibold text-gray-500">
+                      {roomDurationMinutes
+                        ? `Phòng sẽ tự động đóng sau ${roomDurationMinutes} phút kể từ khi bắt đầu`
+                        : "Phòng hoạt động không giới hạn cho đến khi Chủ phòng bấm đóng"}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-4xl font-black text-gray-900 tracking-tight leading-none">
-                    {players.length}
-                  </div>
-                  <div className="text-sm font-800 text-gray-500 uppercase tracking-widest mt-1">
-                    Người Đã Tham Gia
-                  </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { label: "15 phút", value: 15 },
+                    { label: "30 phút", value: 30 },
+                    { label: "60 phút", value: 60 },
+                    { label: "Không giới hạn", value: null },
+                  ].map((preset) => {
+                    const isSelected = roomDurationMinutes === preset.value;
+                    return (
+                      <button
+                        key={String(preset.value)}
+                        type="button"
+                        onClick={() => handleSelectRoomDuration(preset.value)}
+                        className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black border-2 transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-violet-600 border-violet-800 text-white shadow-[0_3px_0_0_#4c1d95]"
+                            : "bg-slate-50 hover:bg-violet-50 border-slate-200 text-slate-700 hover:border-violet-300"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <ActionButton
-                  variant="outline"
-                  onClick={openInviteModal}
-                  icon={Users}
-                  label="Mời Nhóm"
-                />
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 bg-blue-100 border-2 border-blue-200 rounded-[20px] flex items-center justify-center shadow-inner">
+                    <Users size={32} className="text-blue-600" />
+                  </div>
+                  <div>
+                    <div className="text-4xl font-black text-gray-900 tracking-tight leading-none">
+                      {players.length}
+                    </div>
+                    <div className="text-sm font-800 text-gray-500 uppercase tracking-widest mt-1">
+                      Người Đã Tham Gia
+                    </div>
+                  </div>
+                </div>
 
-                <ActionButton
-                  variant={roomInfo?.isLocked ? "danger" : "outline"}
-                  onClick={toggleLockRoom}
-                  icon={roomInfo?.isLocked ? Lock : Unlock}
-                  label={roomInfo?.isLocked ? "Mở Khóa Phòng" : "Khóa Phòng"}
-                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <ActionButton
+                    variant="outline"
+                    onClick={openInviteModal}
+                    icon={Users}
+                    label="Mời Nhóm"
+                  />
 
-                <ActionButton
-                  variant="danger"
-                  onClick={handleCloseRoom}
-                  loading={closingRoom}
-                  icon={X}
-                  label="Hủy / Đóng Phòng"
-                />
+                  <ActionButton
+                    variant={roomInfo?.isLocked ? "danger" : "outline"}
+                    onClick={toggleLockRoom}
+                    icon={roomInfo?.isLocked ? Lock : Unlock}
+                    label={roomInfo?.isLocked ? "Mở Khóa Phòng" : "Khóa Phòng"}
+                  />
 
-                <ActionButton
-                  variant={slideCount === 0 ? "outline" : "primary"}
-                  onClick={startGame}
-                  loading={starting}
-                  disabled={slideCount === 0}
-                  label={
-                    slideCount === 0
-                      ? "Chưa có câu hỏi"
-                      : players.length === 0
-                      ? "Bắt Đầu Ngay (Thử Nghiệm)"
-                      : "BẮT ĐẦU NGAY!"
-                  }
-                  icon={Play}
-                  className="text-xl px-10 py-5"
-                />
+                  <ActionButton
+                    variant="danger"
+                    onClick={handleCloseRoom}
+                    loading={closingRoom}
+                    icon={X}
+                    label="Hủy / Đóng Phòng"
+                  />
+
+                  <ActionButton
+                    variant={slideCount === 0 ? "outline" : "primary"}
+                    onClick={startGame}
+                    loading={starting}
+                    disabled={slideCount === 0}
+                    label={
+                      slideCount === 0
+                        ? "Chưa có câu hỏi"
+                        : players.length === 0
+                        ? "Bắt Đầu Ngay (Thử Nghiệm)"
+                        : "BẮT ĐẦU NGAY!"
+                    }
+                    icon={Play}
+                    className="text-xl px-10 py-5"
+                  />
+                </div>
               </div>
             </div>
 

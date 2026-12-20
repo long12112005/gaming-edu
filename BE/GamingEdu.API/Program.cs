@@ -299,6 +299,9 @@ builder.Services.AddHostedService<AIJobWorker>();
 // Background Service: Answer Processing Worker (Message Queue simulation)
 builder.Services.AddHostedService<AnswerProcessingWorker>();
 
+// Background Service: Auto-close rooms when configured lifetime (15m / 30m / 60m) expires
+builder.Services.AddHostedService<RoomExpirationWorker>();
+
 // ─── LOGGING ──────────────────────────────────────────────────────────────
 builder.Services.AddLogging(logging =>
 {
