@@ -381,16 +381,30 @@ public class QuestionQA
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid RoomId { get; set; }
-    public Guid PlayerId { get; set; }
+    public Guid? PlayerId { get; set; }
+
+    [MaxLength(20)]
+    public string SenderRole { get; set; } = "PLAYER"; // PLAYER | HOST
+
+    [MaxLength(100)]
+    public string? SenderName { get; set; }
+
+    [MaxLength(500)]
+    public string? SenderAvatar { get; set; }
 
     [Required, MaxLength(1000)]
     public string Content { get; set; } = string.Empty;
+
+    [MaxLength(1000)]
+    public string? HostReply { get; set; }
+
+    public DateTime? RepliedAt { get; set; }
 
     public int Upvotes { get; set; } = 0;
 
     [MaxLength(50)]
     public string Status { get; set; } = "PENDING";
-    // PENDING | PINNED | HIDDEN | RESOLVED
+    // PENDING | PINNED | HIDDEN | RESOLVED | HOST_MSG
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -399,7 +413,7 @@ public class QuestionQA
     public Room Room { get; set; } = null!;
 
     [ForeignKey(nameof(PlayerId))]
-    public RoomPlayer Player { get; set; } = null!;
+    public RoomPlayer? Player { get; set; }
 }
 
 // ============================================================

@@ -34,8 +34,11 @@ import {
   RefreshCw,
   ExternalLink,
   Zap,
+  MessageCircle,
 } from "lucide-react";
 import { useNavalWarHub } from "@/hooks/useNavalWarHub";
+import { useQAHub } from "@/hooks/useQAHub";
+import RoomQAChatDrawer from "@/components/common/RoomQAChatDrawer";
 import { NavalGrid } from "@/components/naval/NavalGrid";
 import { NavalQuestionHUD, QuestionSlide } from "@/components/naval/NavalQuestionHUD";
 import { NavalStatusBar } from "@/components/naval/NavalStatusBar";
@@ -81,6 +84,19 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
   const [roomDurationMinutes, setRoomDurationMinutes] = useState<number | null>(null);
   const [roomAutoCloseAt, setRoomAutoCloseAt] = useState<string | null>(null);
   const [roomRemainingSeconds, setRoomRemainingSeconds] = useState<number | null>(null);
+  const [showQA, setShowQA] = useState<boolean>(false);
+
+  const {
+    questions: qaQuestions,
+    error: qaError,
+    askQuestion,
+    sendHostMessage,
+    replyQuestion,
+    upvoteQuestion,
+    pinQuestion,
+    hideQuestion,
+    resolveQuestion,
+  } = useQAHub(pin !== "SOLO" && roomData?.id ? String(roomData.id) : null);
 
   // Tactical skill selection mode: NORMAL | RADAR | SHIELD | PRECISION
   const [skillMode, setSkillMode] = useState<"NORMAL" | "RADAR" | "SHIELD" | "PRECISION">("NORMAL");
@@ -640,6 +656,23 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
               <span className="text-slate-400 font-normal">({nickname})</span>
             </div>
           ) : null}
+
+          {pin !== "SOLO" && roomData?.id && (
+            <button
+              type="button"
+              onClick={() => setShowQA(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-teal-500/20 hover:bg-teal-500/35 text-teal-200 border border-teal-400/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Mở hộp thoại hỏi đáp cùng phòng"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-teal-300" />
+              <span className="hidden sm:inline">Hỏi Đáp</span>
+              {qaQuestions.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-teal-400 text-slate-950 text-[10px] font-black">
+                  {qaQuestions.length}
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1482,6 +1515,27 @@ export default function NavalWarGamePage({ params }: { params: Promise<{ pin: st
               </div>
             </div>
           </div>
+        )}
+
+        {/* Hộp Thoại Hỏi Đáp & Khung Chat 2 Chiều */}
+        {pin !== "SOLO" && roomData?.id && (
+          <RoomQAChatDrawer
+            isOpen={showQA}
+            onClose={() => setShowQA(false)}
+            role={isHost ? "host" : "player"}
+            questions={qaQuestions}
+            currentPlayerId={playerId}
+            currentNickname={nickname}
+            currentAvatarUrl={avatarUrl}
+            errorMessage={qaError}
+            onAskQuestion={askQuestion}
+            onSendHostMessage={sendHostMessage}
+            onReplyQuestion={replyQuestion}
+            onUpvote={upvoteQuestion}
+            onPin={pinQuestion}
+            onResolve={resolveQuestion}
+            onHide={hideQuestion}
+          />
         )}
 
         {isRoomClosed && (

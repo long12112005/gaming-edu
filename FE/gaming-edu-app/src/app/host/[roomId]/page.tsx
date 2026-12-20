@@ -7,6 +7,7 @@ import confetti from "canvas-confetti";
 import { useGameHub, PlayerArenaProgress } from "@/hooks/useGameHub";
 import { useQAHub } from "@/hooks/useQAHub";
 import MultiplayerArenaLayout from "@/components/arena/MultiplayerArenaLayout";
+import RoomQAChatDrawer from "@/components/common/RoomQAChatDrawer";
 import {
   Users,
   Play,
@@ -274,6 +275,10 @@ export default function HostLobbyPage() {
 
   const {
     questions,
+    error: qaError,
+    sendHostMessage,
+    replyQuestion,
+    upvoteQuestion,
     pinQuestion,
     hideQuestion,
     resolveQuestion,
@@ -760,82 +765,20 @@ export default function HostLobbyPage() {
           </button>
         </div>
 
-        {/* Slide-over Panel Hỏi Đáp (Q&A) */}
-        {showQA && (
-          <div className="fixed inset-y-0 right-0 w-full sm:w-[420px] bg-white border-l-4 border-teal-200 shadow-2xl z-[70] flex flex-col animate-slide-in">
-            <div className="p-6 border-b-2 border-gray-100 flex items-center justify-between bg-teal-50/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-600 rounded-xl flex items-center justify-center text-white">
-                  <MessageCircle size={20} />
-                </div>
-                <h3 className="font-black text-lg text-gray-900">Hộp Thoại Hỏi Đáp</h3>
-              </div>
-              <button
-                onClick={() => setShowQA(false)}
-                className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-500 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {questions.length === 0 ? (
-                <div className="text-center py-16 text-gray-400 font-bold">
-                  Chưa có câu hỏi nào từ người chơi.
-                </div>
-              ) : (
-                questions.map((q) => (
-                  <div
-                    key={q.id}
-                    className={`p-4 rounded-2xl border-2 transition-all ${
-                      q.isPinned
-                        ? "bg-amber-50 border-amber-300 shadow-sm"
-                        : q.isResolved
-                        ? "bg-gray-50 border-gray-200 opacity-60"
-                        : "bg-white border-gray-100 shadow-sm"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-black text-sm text-teal-800">
-                        {q.playerNickname}
-                      </span>
-                      <span className="text-xs font-bold text-gray-400">
-                        👍 {q.upvotes}
-                      </span>
-                    </div>
-                    <p className="text-gray-900 font-semibold mb-3">{q.content}</p>
-                    <div className="flex items-center gap-2 text-xs font-bold">
-                      <button
-                        onClick={() => pinQuestion(q.id, !q.isPinned)}
-                        className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 cursor-pointer ${
-                          q.isPinned
-                            ? "bg-amber-400 border-amber-600 text-amber-950"
-                            : "bg-gray-100 border-gray-200 text-gray-700"
-                        }`}
-                      >
-                        <Pin size={12} /> {q.isPinned ? "Bỏ Ghim" : "Ghim"}
-                      </button>
-                      {!q.isResolved && (
-                        <button
-                          onClick={() => resolveQuestion(q.id)}
-                          className="px-2.5 py-1 rounded-lg border bg-emerald-100 border-emerald-300 text-emerald-800 flex items-center gap-1 cursor-pointer"
-                        >
-                          <CheckCircle size={12} /> Đã Xong
-                        </button>
-                      )}
-                      <button
-                        onClick={() => hideQuestion(q.id)}
-                        className="px-2.5 py-1 rounded-lg border bg-rose-50 border-rose-200 text-rose-700 flex items-center gap-1 ml-auto cursor-pointer"
-                      >
-                        <EyeOff size={12} /> Ẩn
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
+        {/* Slide-over Panel Hỏi Đáp & Khung Chat 2 Chiều (Q&A) */}
+        <RoomQAChatDrawer
+          isOpen={showQA}
+          onClose={() => setShowQA(false)}
+          role="host"
+          questions={questions}
+          errorMessage={qaError}
+          onSendHostMessage={sendHostMessage}
+          onReplyQuestion={replyQuestion}
+          onUpvote={upvoteQuestion}
+          onPin={pinQuestion}
+          onResolve={resolveQuestion}
+          onHide={hideQuestion}
+        />
       </div>
     );
   }
@@ -2140,82 +2083,20 @@ export default function HostLobbyPage() {
         )}
       </main>
 
-      {/* ── Slide-over Panel Hỏi Đáp (Q&A) ── */}
-      {showQA && (
-        <div className="fixed inset-y-0 right-0 w-full sm:w-[420px] bg-white border-l-4 border-teal-200 shadow-2xl z-50 flex flex-col animate-slide-in">
-          <div className="p-6 border-b-2 border-gray-100 flex items-center justify-between bg-teal-50/50">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-teal-600 rounded-xl flex items-center justify-center text-white">
-                <MessageCircle size={20} />
-              </div>
-              <h3 className="font-black text-lg text-gray-900">Hộp Thoại Hỏi Đáp</h3>
-            </div>
-            <button
-              onClick={() => setShowQA(false)}
-              className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-500"
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {questions.length === 0 ? (
-              <div className="text-center py-16 text-gray-400 font-bold">
-                Chưa có câu hỏi nào từ người chơi.
-              </div>
-            ) : (
-              questions.map((q) => (
-                <div
-                  key={q.id}
-                  className={`p-4 rounded-2xl border-2 transition-all ${
-                    q.isPinned
-                      ? "bg-amber-50 border-amber-300 shadow-sm"
-                      : q.isResolved
-                      ? "bg-gray-50 border-gray-200 opacity-60"
-                      : "bg-white border-gray-100 shadow-sm"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-black text-sm text-teal-800">
-                      {q.playerNickname}
-                    </span>
-                    <span className="text-xs font-bold text-gray-400">
-                      👍 {q.upvotes}
-                    </span>
-                  </div>
-                  <p className="text-gray-900 font-semibold mb-3">{q.content}</p>
-                  <div className="flex items-center gap-2 text-xs font-bold">
-                    <button
-                      onClick={() => pinQuestion(q.id, !q.isPinned)}
-                      className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 ${
-                        q.isPinned
-                          ? "bg-amber-400 border-amber-600 text-amber-950"
-                          : "bg-gray-100 border-gray-200 text-gray-700"
-                      }`}
-                    >
-                      <Pin size={12} /> {q.isPinned ? "Bỏ Ghim" : "Ghim"}
-                    </button>
-                    {!q.isResolved && (
-                      <button
-                        onClick={() => resolveQuestion(q.id)}
-                        className="px-2.5 py-1 rounded-lg border bg-emerald-100 border-emerald-300 text-emerald-800 flex items-center gap-1"
-                      >
-                        <CheckCircle size={12} /> Đã Xong
-                      </button>
-                    )}
-                    <button
-                      onClick={() => hideQuestion(q.id)}
-                      className="px-2.5 py-1 rounded-lg border bg-rose-50 border-rose-200 text-rose-700 flex items-center gap-1 ml-auto"
-                    >
-                      <EyeOff size={12} /> Ẩn
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+      {/* ── Slide-over Panel Hỏi Đáp & Khung Chat 2 Chiều (Q&A) ── */}
+      <RoomQAChatDrawer
+        isOpen={showQA}
+        onClose={() => setShowQA(false)}
+        role="host"
+        questions={questions}
+        errorMessage={qaError}
+        onSendHostMessage={sendHostMessage}
+        onReplyQuestion={replyQuestion}
+        onUpvote={upvoteQuestion}
+        onPin={pinQuestion}
+        onResolve={resolveQuestion}
+        onHide={hideQuestion}
+      />
 
       {/* ── Modal Mời Nhóm Học Tập Vào Phòng ── */}
       {showInviteModal && (

@@ -284,7 +284,12 @@ public class ApplicationDbContext : DbContext
             e.ToTable("questions_qa");
             e.HasKey(qa => qa.Id);
             e.Property(qa => qa.Id).ValueGeneratedNever();
+            e.Property(qa => qa.SenderRole).HasMaxLength(20).HasDefaultValue("PLAYER");
+            e.Property(qa => qa.SenderName).HasMaxLength(100);
+            e.Property(qa => qa.SenderAvatar).HasMaxLength(500);
             e.Property(qa => qa.Content).HasMaxLength(1000).IsRequired();
+            e.Property(qa => qa.HostReply).HasMaxLength(1000);
+            e.Property(qa => qa.RepliedAt).HasColumnType("datetime2");
             e.Property(qa => qa.Upvotes).HasDefaultValue(0);
             e.Property(qa => qa.Status).HasMaxLength(50).HasDefaultValue("PENDING");
             e.Property(qa => qa.CreatedAt).HasColumnType("datetime2").HasDefaultValueSql("GETUTCDATE()");
@@ -297,7 +302,8 @@ public class ApplicationDbContext : DbContext
             e.HasOne(qa => qa.Player)
                 .WithMany(rp => rp.Questions)
                 .HasForeignKey(qa => qa.PlayerId)
-                .OnDelete(DeleteBehavior.NoAction);
+                .OnDelete(DeleteBehavior.NoAction)
+                .IsRequired(false);
         });
 
         // ── naval_teams ────────────────────────────────────────────────

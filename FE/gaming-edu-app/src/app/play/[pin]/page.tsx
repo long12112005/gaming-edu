@@ -8,6 +8,7 @@ import { useQAHub } from "@/hooks/useQAHub";
 import { api } from "@/lib/api";
 import MultiplayerArenaLayout from "@/components/arena/MultiplayerArenaLayout";
 import GuestRoomSetupModal from "@/components/common/GuestRoomSetupModal";
+import RoomQAChatDrawer from "@/components/common/RoomQAChatDrawer";
 import {
   getLoggedInAccount,
   getGuestRoomProfile,
@@ -118,22 +119,22 @@ export default function PlayerGameRoom() {
     endGame: hubEndGame,
   } = useGameHub();
 
+  const [roomDetails, setRoomDetails] = useState<any>(null);
+
   const {
     questions,
+    error: qaError,
     askQuestion,
     upvoteQuestion,
-  } = useQAHub(roomInfo?.roomId || null);
+  } = useQAHub(roomInfo?.roomId || roomDetails?.id || null);
 
-  const pinnedQuestion = questions.find((q) => q.isPinned && !q.isResolved);
+  const pinnedQuestion = questions.find((q) => q.isPinned);
 
   const [hasAnswered, setHasAnswered] = useState(false);
   const [selectedQuizOptionId, setSelectedQuizOptionId] = useState<string | null>(null);
   const [showQA, setShowQA] = useState(false);
-  const [qaText, setQaText] = useState("");
-  const [qaWarning, setQaWarning] = useState<string | null>(null);
   const [isSelfReady, setIsSelfReady] = useState(false);
   const [roomMode, setRoomMode] = useState<string>("HOST_PACED");
-  const [roomDetails, setRoomDetails] = useState<any>(null);
   const [isTournamentStarted, setIsTournamentStarted] = useState(false);
   const [playerNicknameInput, setPlayerNicknameInput] = useState("");
   const [slideTimeRemaining, setSlideTimeRemaining] = useState<number | null>(null);
@@ -1030,11 +1031,18 @@ export default function PlayerGameRoom() {
               <div className="w-9 h-9 bg-teal-900 text-amber-300 rounded-xl flex items-center justify-center font-bold text-base shrink-0">
                 📌
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-[11px] font-black uppercase text-teal-900 block tracking-wider">
-                  Chủ phòng đang giải đáp ({pinnedQuestion.playerNickname})
+                  {pinnedQuestion.senderRole === "HOST"
+                    ? `Thông báo từ Chủ phòng (${pinnedQuestion.playerNickname})`
+                    : `Chủ phòng đang ghim (${pinnedQuestion.playerNickname})`}
                 </span>
-                <span className="text-sm font-extrabold line-clamp-1">{pinnedQuestion.content}</span>
+                <span className="text-sm font-extrabold line-clamp-2">{pinnedQuestion.content}</span>
+                {pinnedQuestion.hostReply && (
+                  <span className="text-xs font-bold text-teal-950/90 block mt-0.5 line-clamp-2">
+                    ↳ Trả lời: {pinnedQuestion.hostReply}
+                  </span>
+                )}
               </div>
             </div>
             <span className="text-xs font-black bg-white/50 px-2.5 py-1 rounded-lg shrink-0">
@@ -1553,128 +1561,44 @@ export default function PlayerGameRoom() {
         )}
       </main>
 
-      {/* ── MODAL HỎI ĐÁP (Q&A) (ẨN NÚT NỔI KHI ĐANG THI ĐẤU ĐỂ TRÁNH CHE NÚT NỘP BÀI) ── */}
+      {/* ── HỘP THOẠI HỎI ĐÁP & KHUNG CHAT 2 CHIỀU (Q&A) ── */}
       {isConnected && !error && (
         <>
           {!isPlaying && (
             <button
+              type="button"
               onClick={() => setShowQA(true)}
-              className="fixed bottom-6 right-6 w-14 h-14 bg-teal-600 hover:bg-teal-700 text-white rounded-[22px] border-4 border-teal-800 shadow-[0_6px_0_0_#115e59] active:translate-y-2 active:shadow-none flex items-center justify-center transition-all z-40"
-              title="Mở kênh hỏi đáp Q&A"
+              className="fixed bottom-6 right-6 px-4 h-14 bg-teal-600 hover:bg-teal-700 text-white rounded-[22px] border-4 border-teal-800 shadow-[0_6px_0_0_#115e59] active:translate-y-2 active:shadow-none flex items-center justify-center gap-2 font-black text-sm transition-all z-40 cursor-pointer"
+              title="Mở hộp thoại hỏi đáp cùng Chủ phòng"
             >
-              <MessageCircle size={26} />
+              <MessageCircle size={22} />
+              <span className="hidden sm:inline">Hỏi Đáp</span>
               {questions.length > 0 && (
-                <span className="absolute -top-2 -right-2 w-7 h-7 bg-rose-500 border-2 border-white rounded-full text-xs font-black flex items-center justify-center shadow-md">
+                <span className="px-2 py-0.5 bg-rose-500 border-2 border-white rounded-full text-xs font-black flex items-center justify-center shadow-md">
                   {questions.length}
                 </span>
               )}
             </button>
           )}
 
-          {showQA && (
-            <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/60 backdrop-blur-md animate-fade-in-up md:p-10 font-sans">
-              <div className="bg-white w-full h-full md:max-w-2xl md:mx-auto md:rounded-[36px] md:border-4 md:border-teal-200 flex flex-col shadow-2xl overflow-hidden">
-                <div className="bg-teal-50 p-5 flex items-center justify-between border-b-2 border-teal-200 sticky top-0 z-10 shrink-0">
-                  <h3 className="font-black text-gray-900 text-xl flex items-center gap-2.5">
-                    <MessageCircle size={22} className="text-teal-600" />
-                    <span>Hỏi Đáp Cùng Phòng Thi</span>
-                  </h3>
-                  <button
-                    onClick={() => setShowQA(false)}
-                    className="w-9 h-9 rounded-[14px] bg-white border border-gray-200 flex items-center justify-center text-gray-500 hover:text-black transition-colors"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                  {questions.length === 0 ? (
-                    <div className="text-center py-12 text-gray-400">
-                      <HelpCircle size={40} className="mx-auto mb-2 text-gray-300" />
-                      <p className="font-bold text-sm">Chưa có câu hỏi nào. Hãy là người đầu tiên đặt câu hỏi!</p>
-                    </div>
-                  ) : (
-                    questions.map((q) => (
-                      <div
-                        key={q.id}
-                        className={`p-4 rounded-2xl flex items-start justify-between gap-3 border transition-all ${
-                          q.isPinned
-                            ? "bg-amber-50 border-amber-300 shadow-sm"
-                            : q.isResolved
-                            ? "bg-gray-50 border-gray-200 opacity-70"
-                            : "bg-white border-teal-100 shadow-sm"
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            {q.isPinned && (
-                              <span className="text-[10px] font-black uppercase bg-amber-400 text-amber-950 px-2 py-0.5 rounded-md">
-                                📌 Đang Ghim
-                              </span>
-                            )}
-                            {q.isResolved && (
-                              <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
-                                ✓ Đã Giải Đáp
-                              </span>
-                            )}
-                            <span className="text-[11px] text-teal-800 font-bold">{q.playerNickname}</span>
-                          </div>
-                          <p className="font-bold text-teal-950 text-sm leading-relaxed">{q.content}</p>
-                        </div>
-                        <button
-                          onClick={() => upvoteQuestion(q.id)}
-                          className="flex items-center gap-1 px-3 py-1.5 bg-white border border-teal-200 rounded-xl text-teal-800 font-bold text-xs hover:bg-teal-50 shadow-sm shrink-0"
-                        >
-                          <ThumbsUp size={13} />
-                          <span>{q.upvotes}</span>
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {qaWarning && (
-                  <div className="mx-4 mb-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold">
-                    {qaWarning}
-                  </div>
-                )}
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!qaText.trim()) {
-                      setQaWarning("Vui lòng nhập nội dung câu hỏi!");
-                      setQaText("");
-                      return;
-                    }
-                    if (!roomInfo?.playerId) return;
-                    setQaWarning(null);
-                    askQuestion(roomInfo.playerId, qaText.trim());
-                    setQaText("");
-                  }}
-                  className="p-4 bg-gray-50 border-t border-teal-100 flex gap-2"
-                >
-                  <input
-                    type="text"
-                    placeholder="Đặt câu hỏi cho Host..."
-                    value={qaText}
-                    onChange={(e) => {
-                      setQaText(e.target.value);
-                      if (qaWarning) setQaWarning(null);
-                    }}
-                    className="flex-1 px-4 py-2.5 bg-white border-2 border-teal-200 rounded-xl text-sm font-semibold outline-none focus:border-teal-500"
-                  />
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 bg-teal-600 hover:bg-teal-500 text-white font-bold rounded-xl text-sm flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Send size={15} />
-                    <span>Gửi</span>
-                  </button>
-                </form>
-              </div>
-            </div>
-          )}
+          <RoomQAChatDrawer
+            isOpen={showQA}
+            onClose={() => setShowQA(false)}
+            role="player"
+            questions={questions}
+            currentPlayerId={roomInfo?.playerId || guestProfile?.playerId || null}
+            currentNickname={
+              playerNicknameInput ||
+              guestProfile?.nickname ||
+              loggedInAccount?.nickname ||
+              roomInfo?.playerNickname ||
+              "Người tham gia"
+            }
+            currentAvatarUrl={activePlayerAvatar}
+            errorMessage={qaError}
+            onAskQuestion={askQuestion}
+            onUpvote={upvoteQuestion}
+          />
         </>
       )}
       {/* ── Overlay Modal khi Chủ Phòng hoặc Giám Sát Viên Đóng Phòng Thi ── */}

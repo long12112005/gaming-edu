@@ -30,8 +30,11 @@ import {
   Users,
   Volume2,
   VolumeX,
+  MessageCircle,
 } from "lucide-react";
 import { useMultiGameHub } from "@/hooks/useMultiGameHub";
+import { useQAHub } from "@/hooks/useQAHub";
+import RoomQAChatDrawer from "@/components/common/RoomQAChatDrawer";
 import { soundFX } from "@/utils/gameSoundEngine";
 import { api } from "@/lib/api";
 
@@ -507,6 +510,19 @@ export default function MultiGameArenaLayout({
   const [roomDurationMinutes, setRoomDurationMinutes] = useState<number | null>(null);
   const [roomAutoCloseAt, setRoomAutoCloseAt] = useState<string | null>(roomData?.endTime || null);
   const [roomRemainingSeconds, setRoomRemainingSeconds] = useState<number | null>(null);
+  const [showQA, setShowQA] = useState<boolean>(false);
+
+  const {
+    questions: qaQuestions,
+    error: qaError,
+    askQuestion,
+    sendHostMessage,
+    replyQuestion,
+    upvoteQuestion,
+    pinQuestion,
+    hideQuestion,
+    resolveQuestion,
+  } = useQAHub(!isSoloPin && roomData?.id ? String(roomData.id) : null);
 
   useEffect(() => {
     if (roomData?.endTime) {
@@ -1857,6 +1873,23 @@ export default function MultiGameArenaLayout({
             </>
           )}
 
+          {!isSoloPin && roomData?.id && (
+            <button
+              type="button"
+              onClick={() => setShowQA(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-400/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Mở hộp thoại hỏi đáp cùng phòng"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-teal-300" />
+              <span className="hidden sm:inline">Hỏi Đáp</span>
+              {qaQuestions.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-teal-500 text-slate-950 text-[10px] font-black">
+                  {qaQuestions.length}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -2726,6 +2759,26 @@ export default function MultiGameArenaLayout({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Hộp Thoại Hỏi Đáp & Khung Chat 2 Chiều */}
+      {!isSoloPin && roomData?.id && (
+        <RoomQAChatDrawer
+          isOpen={showQA}
+          onClose={() => setShowQA(false)}
+          role={isHost ? "host" : "player"}
+          questions={qaQuestions}
+          currentPlayerId={playerId}
+          currentNickname={nickname}
+          errorMessage={qaError}
+          onAskQuestion={askQuestion}
+          onSendHostMessage={sendHostMessage}
+          onReplyQuestion={replyQuestion}
+          onUpvote={upvoteQuestion}
+          onPin={pinQuestion}
+          onResolve={resolveQuestion}
+          onHide={hideQuestion}
+        />
       )}
 
       {/* Modal Thông Báo Phòng Đã Đóng Từ Chủ Phòng Hoặc Giám Sát */}

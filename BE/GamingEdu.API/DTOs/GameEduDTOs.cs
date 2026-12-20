@@ -670,21 +670,29 @@ public record SaveDraftRequest(
     [Required] string AnswerData
 );
 
-// ─── Q&A DTOs ──────────────────────────────────────────────────────────────
+// ─── Q&A & Room Chat DTOs ──────────────────────────────────────────────────
 public record QuestionQADto(
     Guid Id,
     Guid RoomId,
-    Guid PlayerId,
+    Guid? PlayerId,
     string PlayerName,
+    string PlayerNickname,
     string? PlayerAvatar,
     string Content,
     int Upvotes,
     string Status,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    string SenderRole = "PLAYER",
+    string? HostReply = null,
+    DateTime? RepliedAt = null,
+    bool IsPinned = false,
+    bool IsResolved = false
 );
 
 public record AskQuestionRequest(
-    [Required] string Content
+    [Required] string Content,
+    string? Nickname = null,
+    string? AvatarUrl = null
 );
 
 // ─── File Upload DTOs ──────────────────────────────────────────────────────

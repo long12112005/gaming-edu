@@ -367,6 +367,32 @@ using (var scope = app.Services.CreateScope())
         logger.LogWarning(ex, "MigrateAsync encountered an issue. Falling back to EnsureCreatedAsync.");
         await db.Database.EnsureCreatedAsync();
     }
+
+    // Đảm bảo bảng questions_qa có đầy đủ cột phục vụ Khung Chat & Trả lời Hỏi Đáp 2 chiều
+    try
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+            IF OBJECT_ID('questions_qa', 'U') IS NOT NULL
+            BEGIN
+                ALTER TABLE questions_qa ALTER COLUMN player_id UNIQUEIDENTIFIER NULL;
+                IF COL_LENGTH('questions_qa', 'host_reply') IS NULL
+                    ALTER TABLE questions_qa ADD host_reply NVARCHAR(1000) NULL;
+                IF COL_LENGTH('questions_qa', 'replied_at') IS NULL
+                    ALTER TABLE questions_qa ADD replied_at DATETIME2 NULL;
+                IF COL_LENGTH('questions_qa', 'sender_role') IS NULL
+                    ALTER TABLE questions_qa ADD sender_role NVARCHAR(20) NOT NULL CONSTRAINT DF_questions_qa_sender_role DEFAULT 'PLAYER';
+                IF COL_LENGTH('questions_qa', 'sender_name') IS NULL
+                    ALTER TABLE questions_qa ADD sender_name NVARCHAR(100) NULL;
+                IF COL_LENGTH('questions_qa', 'sender_avatar') IS NULL
+                    ALTER TABLE questions_qa ADD sender_avatar NVARCHAR(500) NULL;
+            END
+        ");
+    }
+    catch (Exception ex)
+    {
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+        logger.LogWarning(ex, "Non-fatal warning while ensuring questions_qa chat columns.");
+    }
 }
 
 // Ensure uploads folder exists
